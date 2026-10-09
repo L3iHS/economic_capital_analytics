@@ -1,20 +1,19 @@
 :root {
   color-scheme: dark;
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue",
-    Arial, sans-serif;
+    "Avenir Next", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 
   --color-background: #2b2927;
   --color-navigation: #252321;
-  --color-text: #e5e1db;
-  --color-secondary: #b2ada5;
-  --color-rule: #48433e;
-  --color-positive: #b9b4aa;
-  --color-negative: #a19390;
-  --color-residual: #7d7972;
-  --color-total: #d4cfc5;
+  --color-text: #ece7df;
+  --color-secondary: #b9b3ab;
+  --color-rule: #4b4741;
+  --color-positive: #b2c0b4;
+  --color-negative: #bfaaa4;
+  --color-residual: #8d8880;
+  --color-total: #d9d4cb;
 
   --plot-background: var(--color-background);
   --plot-paper-background: var(--color-background);
@@ -29,9 +28,8 @@
   --plot-connector: #8a847b;
 
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue",
-    Arial, sans-serif;
-  --content-width: 1600px;
+    "Avenir Next", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-data: Georgia, "Times New Roman", serif;
 }
 
 *,
@@ -41,13 +39,13 @@
 }
 
 html {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100%;
   background: var(--color-background);
 }
 
 body {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100vh;
   margin: 0;
   background: var(--color-background);
@@ -87,7 +85,7 @@ select:disabled {
 }
 
 ::selection {
-  background: #d4cfc533;
+  background: #d9d4cb33;
   color: var(--color-text);
 }
 

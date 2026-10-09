@@ -55,16 +55,17 @@ function briefAnalysis(result: AnalysisResult) {
 function Metrics({ result }: { result: AnalysisResult }) {
   const overview = deriveOverview(result);
   const metrics = [
-    { label: result.periods.before.label, value: formatValue(result.values.before) },
-    { label: result.periods.after.label, value: formatValue(result.values.after) },
-    { label: 'Изменение', value: formatSigned(overview.delta) },
+    { label: result.periods.before.label, value: formatValue(result.values.before), change: false },
+    { label: result.periods.after.label, value: formatValue(result.values.after), change: false },
+    { label: 'Изменение', value: formatSigned(overview.delta), change: true },
   ];
   return <section className={s.summaryRow} aria-label="Показатели и краткий анализ">
     <div className={s.metrics}>
-      {metrics.map((metric) => <div key={metric.label} className={s.metric}>
+      {metrics.map((metric) => <div key={metric.label} className={s.metric} data-change={metric.change}>
         <span className={s.metricLabel}>{metric.label}</span>
         <div className={s.metricValue} data-compact={metric.value.length > 7}>
-          <span>{metric.value}</span><span className={s.unit}>{result.metric.unit}</span>
+          <span>{metric.value}</span>
+          <span className={s.unit}>{result.metric.unit}</span>
         </div>
       </div>)}
     </div>
@@ -96,9 +97,12 @@ function FactorTable({ result, selectedKey, onSelect }: {
       <caption className={s.srOnly}>Вклады в изменение {result.metric.name}, {result.metric.unit}</caption>
       <thead><tr><th scope="col">Фактор</th><th scope="col">Вклад, {result.metric.unit}</th><th scope="col">Доля</th></tr></thead>
       <tbody>
-        {rows.map((row) => <tr key={row.key} className={selectedKey === row.key ? s.rowSelected : undefined}>
+        {rows.map((row) => <tr key={row.key} className={selectedKey === row.key ? s.rowSelected : undefined}
+          data-kind={row.key === 'residual' ? 'residual' : row.value === 0 ? 'neutral' : row.value !== null && row.value < 0 ? 'negative' : 'positive'}>
           <td><button className={s.factorButton} data-factor-key={row.key} aria-pressed={selectedKey === row.key}
-            aria-controls="factor-details" disabled={row.value === null} onClick={() => onSelect(row.key)}>{row.name}</button></td>
+            aria-controls="factor-details" disabled={row.value === null} onClick={() => onSelect(row.key)}>
+              <span className={s.factorMarker} aria-hidden="true" />{row.name}
+            </button></td>
           <td>{formatSigned(row.value)}</td><td>{share(row.value)}</td>
         </tr>)}
         {!attributed && <tr><td colSpan={3}>Разложение недоступно</td></tr>}
@@ -142,8 +146,15 @@ function Overview({ result, selectedKey, onSelect, onClose }: {
   return <>
     <div className={s.workspace}>
       <section className={s.chartPanel} aria-labelledby="chart-title">
-        <h2 className={s.panelTitle} id="chart-title">Вклад в изменение</h2>
-        <p className={s.scenarioDescription}>Изменение {result.metric.name}, {result.metric.unit}</p>
+        <div className={s.panelHeader}>
+          <h2 className={s.panelTitle} id="chart-title">Вклад в изменение</h2>
+          <span className={s.panelUnit}>{result.metric.unit}</span>
+        </div>
+        <ul className={s.chartLegend} aria-label="Обозначения вкладов">
+          <li data-kind="positive">Положительный</li>
+          <li data-kind="negative">Отрицательный</li>
+          <li data-kind="residual">Остаток</li>
+        </ul>
         <div className={s.chartFrame}>
           {overview.balanceStatus === 'balanced' ? <ChartBoundary key={result.id}>
             <Suspense fallback={<div className={s.loading} role="status">Загрузка графика…</div>}>
@@ -154,7 +165,10 @@ function Overview({ result, selectedKey, onSelect, onClose }: {
         </div>
       </section>
       <section className={s.tablePanel} aria-labelledby="table-title">
-        <h2 className={s.panelTitle} id="table-title">Вклад факторов</h2>
+        <div className={s.panelHeader}>
+          <h2 className={s.panelTitle} id="table-title">Вклад факторов</h2>
+        </div>
+        <p className={s.tableHint}>{overview.factorTotal !== null ? 'Выберите фактор для деталей' : 'Вклады не оценены'}</p>
         <FactorTable result={result} selectedKey={selectedKey} onSelect={onSelect} />
       </section>
     </div>
@@ -222,13 +236,13 @@ export default function App() {
         {pages.map((item) => <button key={item.id} className={`${s.navButton} ${page === item.id ? s.navActive : ''}`}
           aria-current={page === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>{item.label}</button>)}
       </nav>
-      <span className={s.demoTag}>Демо</span>
+      <span className={s.demoTag}>Синтетические данные</span>
     </header>
     <main className={s.main} id="dashboard-content" aria-busy={resource.status === 'loading'}>
       <div className={s.titleRow}>
         <h1 className={s.title}>{title}</h1>
         <label className={s.selectorLabel}>
-          <span className={s.srOnly}>Сравнение периодов</span>
+          <span>Сравнение периодов</span>
           <select className={s.periodSelect} value={scenarioId} onChange={(event) => changeScenario(event.target.value)}>
             {scenarioOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
