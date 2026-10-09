@@ -25,3 +25,6 @@ htmlcov/
 
 # Notebook checkpoints
 .ipynb_checkpoints/
+
+# Office temporary lock files
+~$*.pptx
