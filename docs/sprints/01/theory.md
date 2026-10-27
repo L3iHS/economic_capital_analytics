@@ -61,7 +61,7 @@ $$
 
 ### Дополнительный разбор Excel
 
-[Пример одной кредитной сделки](../../loan-example/README.md) разобран отдельно: графики ANN, SIMPLE и RGM, дисконтирование и взаимодействие факторов. Он помогает изучать расчёты; в итоговую презентацию первого спринта Excel не включён.
+[Пример одной кредитной сделки](../../learning/cashflows/first-example.md) разобран отдельно: графики ANN, SIMPLE и RGM, дисконтирование и взаимодействие факторов. Он помогает изучать расчёты; в итоговую презентацию первого спринта Excel не включён.
 
 ### Простой числовой пример
 
@@ -177,4 +177,4 @@ LLM получает проверенные значения, найденные
 - [MIT OpenCourseWare: Engineering Economy, Session 1](https://www.ocw.mit.edu/courses/esd-70j-engineering-economy-module-fall-2009/5fa0b84793362aca263cb900be59ba34_MITESD_70Jf09_lec01.pdf) — NPV, дисконтирование и анализ чувствительности.
 - [SHAP TreeExplainer](https://shap.readthedocs.io/en/stable/generated/shap.TreeExplainer.html) — локальные вклады, базовая выборка и взаимодействия.
 - [CatBoost: feature interaction](https://catboost.ai/docs/en/concepts/feature-interaction) — сила взаимодействия признаков в деревьях.
-- [План разработки](../../../development/plan.md) — реализация, проверки и работа команды.
+- [План разработки](../../development/plan.md) — реализация, проверки и работа команды.

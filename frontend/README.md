@@ -24,7 +24,7 @@ npm run check
 
 ## Показ на защите
 
-Из корня проекта в ветке `feat/dashboard`:
+Из корня проекта:
 
 ```sh
 cd frontend

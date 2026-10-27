@@ -1,6 +1,8 @@
-# Калькулятор графиков платежей
+# Первый учебный расчёт
 
-[payment_schedules.py](payment_schedules.py) — небольшой Python-скрипт, который повторяет расчёт предоставленной сделки. «Воспроизводимый» означает, что другой участник запускает его с тем же Excel и получает те же числа. Для понимания результатов сначала стоит прочитать [учебный разбор](../docs/learning/loan-example/README.md).
+Этот пример сохранён для разбора первоначального Excel. Для новых сделок используется [основной модуль ANN, RGM и SIMPLE](../../docs/development/cashflows.md).
+
+[payment_schedules.py](payment_schedules.py) — небольшой Python-скрипт, который повторяет расчёт предоставленной сделки. «Воспроизводимый» означает, что другой участник запускает его с тем же Excel и получает те же числа. Для понимания результатов сначала стоит прочитать [учебный разбор](../../docs/learning/cashflows/first-example.md).
 
 ## Что он делает
 
@@ -17,8 +19,8 @@
 Требуется Python 3.11 или новее. Внешние пакеты не используются. Команды выполняются из корня проекта; вместо `/path/to/annuity-payment-schedule.xlsx` нужно подставить путь к полученному Excel. Сам исходный файл в репозиторий не включён.
 
 ~~~sh
-python3 research/payment_schedules.py /path/to/annuity-payment-schedule.xlsx
-python3 research/payment_schedules.py /path/to/annuity-payment-schedule.xlsx --json /tmp/payment-analysis.json
+python3 examples/first-loan-example/payment_schedules.py /path/to/annuity-payment-schedule.xlsx
+python3 examples/first-loan-example/payment_schedules.py /path/to/annuity-payment-schedule.xlsx --json /tmp/payment-analysis.json
 ~~~
 
 ## Как читать результат
@@ -35,4 +37,4 @@ python3 research/payment_schedules.py /path/to/annuity-payment-schedule.xlsx --j
 
 Числа с высокой точностью в JSON сохранены как текст. В учебных таблицах денежные итоги округлены до копеек. Поле `sha256` — технический отпечаток исходного файла; он не участвует в расчёте.
 
-Формулы, правила округления, различие моделей дисконтирования и ограничения приведены в [технической заметке](../docs/development/calculation-method.md). Скрипт читает сохранённые значения и формулы, но не запускает пересчёт Excel. Это калькулятор предоставленного примера, а не универсальная банковская модель NPV/EC.
+Формулы, правила округления, различие моделей дисконтирования и ограничения приведены в [технической заметке](../../docs/learning/cashflows/first-example-method.md). Скрипт читает сохранённые значения и формулы, но не запускает пересчёт Excel. Это калькулятор предоставленного примера, а не универсальная банковская модель NPV/EC.

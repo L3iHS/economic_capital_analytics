@@ -87,4 +87,20 @@ for payment in result.rows:
 - Нет переноса дат по рабочим дням, налогов, комиссий, капитализации просрочки и модели дефолта. Поле первоначальной суммы не заменяет текущий остаток.
 - Модуль рассчитывает потоки. Проверка PV использует готовые дисконт-факторы и привязки к бакетам из подробного примера; она не задаёт универсальную банковскую методику NPV/EC.
 
-Разбор чисел и сопоставление двух примеров: [заметка для команды](../../docs/learning/loan-example/reference-calculation.md).
+Разбор чисел и сопоставление двух примеров: [заметка для команды](../learning/cashflows/reference-calculation.md).
+
+
+## Где находится код
+
+| Файл в `economic_capital/cashflows/` | Назначение |
+| --- | --- |
+| [__init__.py](../../economic_capital/cashflows/__init__.py) | Публичные функции и типы для использования модулем другой команды |
+| [engine.py](../../economic_capital/cashflows/engine.py) | Расчёт тела, процентов и остатка по событиям |
+| [dates.py](../../economic_capital/cashflows/dates.py) | Календарь платежей и доли года |
+| [rates.py](../../economic_capital/cashflows/rates.py) | Ставки и формула аннуитета |
+| [records.py](../../economic_capital/cashflows/records.py) | Перевод полей Excel/JSON во вход расчёта |
+| [workbooks.py](../../economic_capital/cashflows/workbooks.py) | Чтение Excel и сверка с контрольным примером |
+| [models.py](../../economic_capital/cashflows/models.py) | Структуры входов и результатов |
+| [__main__.py](../../economic_capital/cashflows/__main__.py) | Запуск из терминала и выгрузка JSON/CSV |
+
+[Карта документации](../README.md)
