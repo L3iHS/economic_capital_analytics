@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "economic-capital-analytics"
+version = "0.1.0"
+description = "Contractual loan cash-flow calculations"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+excel = ["openpyxl>=3.1,<4"]
+
+[tool.setuptools.packages.find]
+include = ["economic_capital*"]

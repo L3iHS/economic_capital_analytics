@@ -1,0 +1,14 @@
+{
+  "deal_id": "ann-example",
+  "discriminator": "ANN",
+  "currency_id": "RUB",
+  "report_dttm": "2023-01-01",
+  "deal_dttm": "2023-01-01",
+  "maturity_dttm": "2023-04-01",
+  "current_principal_amt": "120000",
+  "rate_type_cd": "FIXED",
+  "interest_rate": "0.12",
+  "day_convention_cd": "ACT/365",
+  "regular_payment_rule_start_dttm": "2023-01-01",
+  "regular_payment_rule_period_cd": "1M"
+}
