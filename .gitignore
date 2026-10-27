@@ -12,6 +12,13 @@ dist/
 .coverage
 htmlcov/
 
+# Frontend dependencies and local tooling
+node_modules/
+*.tsbuildinfo
+.vite/
+playwright-report/
+test-results/
+
 # Secrets and local settings
 .env
 .env.*
