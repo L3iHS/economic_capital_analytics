@@ -1,0 +1,173 @@
+.tallChart {
+  height: clamp(330px, calc(100dvh - 420px), 440px);
+}
+
+.curveWorkspace {
+  display: grid;
+  grid-template-columns: minmax(0, 65fr) minmax(300px, 35fr);
+  align-items: start;
+}
+
+.curveChart {
+  height: clamp(300px, 34vw, 380px);
+}
+
+.sectionGap {
+  margin-top: 30px;
+}
+
+.sectionLead {
+  margin: 6px 0 0;
+  color: var(--color-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.detail {
+  margin-top: 18px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--color-rule);
+}
+
+.detailHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.detailTitle {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 17px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+.explanation {
+  max-width: 96ch;
+  color: var(--color-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.explanation p {
+  margin: 0 0 6px;
+}
+
+.explanation p:first-child {
+  color: var(--color-text);
+}
+
+.detailTables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 28px;
+  margin-top: 14px;
+}
+
+.compareTable {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.compareTable caption {
+  margin-bottom: 6px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  text-align: left;
+}
+
+.compareTable th, .compareTable td {
+  padding: 6px 0 6px 10px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compareTable th:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.compareTable thead th {
+  color: var(--color-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.compareTable tbody th {
+  font-weight: 400;
+}
+
+.compareTable td[data-changed="true"] {
+  color: var(--color-total);
+  font-weight: 600;
+}
+
+.compareTable td[data-kind="positive"] {
+  color: var(--color-positive);
+}
+
+.compareTable td[data-kind="negative"] {
+  color: var(--color-negative);
+}
+
+.curveDetail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 28px;
+}
+
+.groupChart {
+  position: relative;
+  height: 230px;
+}
+
+.groupChart > * {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.assumptions {
+  margin: 16px 0 0;
+  padding-left: 18px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 1100px) {
+  .curveWorkspace {
+    grid-template-columns: minmax(0, 1.65fr) minmax(270px, 1fr);
+  }
+  .detailTables, .curveDetail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .curveWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .tallChart {
+    height: clamp(360px, 95vw, 440px);
+  }
+  .detailHeader {
+    flex-direction: column;
+  }
+  .compareTable {
+    font-size: 12px;
+  }
+  .compareTable th, .compareTable td {
+    padding-left: 6px;
+  }
+}

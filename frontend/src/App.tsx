@@ -6,7 +6,8 @@ import type { AnalysisResult, FactorContribution } from './domain/types';
 import s from './App.module.css';
 
 const WaterfallChart = lazy(() => import('./components/WaterfallChart'));
-type Page = 'overview' | 'interactions' | 'checks';
+const DealSensitivityPage = lazy(() => import('./DealSensitivity'));
+type Page = 'overview' | 'interactions' | 'checks' | 'deal';
 type Resource =
   | { status: 'loading' }
   | { status: 'ready'; result: AnalysisResult }
@@ -16,7 +17,13 @@ const pages: { id: Page; label: string; title: string }[] = [
   { id: 'overview', label: 'Обзор', title: 'Изменение' },
   { id: 'interactions', label: 'Взаимодействия', title: 'Взаимодействия факторов' },
   { id: 'checks', label: 'Проверки', title: 'Проверки результата' },
+  { id: 'deal', label: 'Сделка: факторы', title: 'Чувствительность PV сделки' },
 ];
+
+function pageFromHash(): Page {
+  const id = window.location.hash.slice(1);
+  return pages.some((item) => item.id === id) ? id as Page : 'overview';
+}
 
 class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -196,7 +203,7 @@ function Checks({ result }: { result: AnalysisResult }) {
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>('overview');
+  const [page, setPageState] = useState<Page>(pageFromHash);
   const [scenarioId, setScenarioId] = useState('growth');
   const [retryCount, setRetryCount] = useState(0);
   const [resource, setResource] = useState<Resource>({ status: 'loading' });
@@ -223,6 +230,10 @@ export default function App() {
     if (id === scenarioId) setRetryCount((count) => count + 1);
     else setScenarioId(id);
   }
+  function setPage(next: Page) {
+    setPageState(next);
+    window.history.replaceState(null, '', `#${next}`);
+  }
   function selectFactor(key: string) { setSelectedKey((current) => current === key ? null : key); }
   function clearSelection() {
     setSelectedKey(null);
@@ -236,9 +247,13 @@ export default function App() {
         {pages.map((item) => <button key={item.id} className={`${s.navButton} ${page === item.id ? s.navActive : ''}`}
           aria-current={page === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>{item.label}</button>)}
       </nav>
-      <span className={s.demoTag}>Синтетические данные</span>
+      <span className={s.demoTag}>{page === 'deal' ? 'Данные Excel · 1 сделка' : 'Синтетические данные'}</span>
     </header>
-    <main className={s.main} id="dashboard-content" aria-busy={resource.status === 'loading'}>
+    {page === 'deal' ? <main className={s.main} id="dashboard-content">
+      <Suspense fallback={<div className={s.loading} role="status">Загрузка расчёта…</div>}>
+        <DealSensitivityPage />
+      </Suspense>
+    </main> : <main className={s.main} id="dashboard-content" aria-busy={resource.status === 'loading'}>
       <div className={s.titleRow}>
         <h1 className={s.title}>{title}</h1>
         <label className={s.selectorLabel}>
@@ -271,6 +286,6 @@ export default function App() {
           <span>Вклады в разложении не доказывают причинность</span>
         </footer>
       </>}
-    </main>
+    </main>}
   </div>;
 }

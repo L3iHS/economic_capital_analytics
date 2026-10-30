@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "economic-capital-analytics"
 version = "0.1.0"
-description = "Contractual loan cash-flow calculations"
+description = "Contractual loan cash-flow calculations, discounting and PV sensitivity"
 requires-python = ">=3.11"
 dependencies = []
 
