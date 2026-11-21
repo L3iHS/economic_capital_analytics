@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import sys
 
+from ..cashflows.rates import decimal_value
 from .client import request_cashflows, schedules_from_response
+from .comparison import compare_portfolio
 from .synthetic import write_portfolio
 
 
@@ -22,10 +24,33 @@ def main(argv=None):
     calculate.add_argument("input", type=Path)
     calculate.add_argument("--calculator-url", default="http://127.0.0.1:8082")
     calculate.add_argument("--output", type=Path)
+    compare = commands.add_parser("compare", help="Recalculate the same deals on two report dates")
+    compare.add_argument("--before-date", type=date.fromisoformat, required=True)
+    compare.add_argument("--after-date", type=date.fromisoformat, required=True)
+    compare.add_argument("--count", type=int, default=12)
+    compare.add_argument("--seed", type=int, default=42)
+    compare.add_argument("--discount-rate", default="0.10", help="Flat annual rate as a fraction")
+    compare.add_argument("--calculator-url", default="http://127.0.0.1:8082")
+    compare.add_argument("--output-dir", type=Path)
     args = parser.parse_args(argv)
 
     try:
-        if args.command == "generate":
+        if args.command == "compare":
+            before, after, report = compare_portfolio(
+                before_date=args.before_date, after_date=args.after_date, count=args.count, seed=args.seed,
+                discount_rate=decimal_value(args.discount_rate, "discount rate"), calculator_url=args.calculator_url,
+            )
+            text = json.dumps(report, indent=2) + "\n"
+            if args.output_dir:
+                args.output_dir.mkdir(parents=True, exist_ok=True)
+                for suffix, snapshot in (("before", before), ("after", after)):
+                    (args.output_dir / f"portfolio-{suffix}.csv").write_text(snapshot.portfolio_csv, encoding="utf-8")
+                    (args.output_dir / f"cashflows-{suffix}.json").write_text(
+                        json.dumps(snapshot.response, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                        encoding="utf-8",
+                    )
+                (args.output_dir / "comparison.json").write_text(text, encoding="utf-8")
+        elif args.command == "generate":
             output = io.StringIO(newline="")
             write_portfolio(output, count=args.count, seed=args.seed, report_date=args.report_date)
             text = output.getvalue()
@@ -38,7 +63,7 @@ def main(argv=None):
             schedules_from_response(portfolio, payload)
             text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
 
-        if args.output:
+        if args.command != "compare" and args.output:
             args.output.write_text(text, encoding="utf-8")
         else:
             sys.stdout.write(text)

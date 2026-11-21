@@ -1,5 +1,5 @@
 import csv
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from email import policy
 from email.parser import BytesParser
@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from economic_capital.case1.client import request_cashflows, schedules_from_response
+from economic_capital.case1.comparison import compare_portfolio
 from economic_capital.case1.synthetic import write_portfolio
 from economic_capital.valuation import DiscountCurve, present_value
 
@@ -71,6 +72,57 @@ class Case1Tests(unittest.TestCase):
         payload["cashflows"][0]["principal_amt"] = -700
         with self.assertRaisesRegex(ValueError, "incomplete principal"):
             schedules_from_response(csv_text, payload)
+
+    @patch("economic_capital.case1.comparison.request_cashflows")
+    def test_comparison_rolls_balance_and_skips_payments_on_second_report_date(self, request_cashflows):
+        before_date = date(2026, 8, 31)
+        after_date = date(2026, 9, 30)
+        portfolios = []
+
+        def calculate(portfolio_csv, calculator_url):
+            deal, = csv.DictReader(io.StringIO(portfolio_csv), delimiter=";")
+            portfolios.append(deal)
+            report = datetime.strptime(deal["report_dttm"], "%d.%m.%Y").date()
+            maturity = datetime.strptime(deal["maturity_dttm"], "%d.%m.%Y").date()
+            remaining = int(deal["current_principal_amt"])
+            payments = [(maturity, remaining, 2000, 0)]
+            if report == before_date:
+                payments = [
+                    (after_date, 10000, 1000, remaining - 10000),
+                    (maturity, remaining - 10000, 2000, 0),
+                ]
+            flows = [
+                {
+                    "deal_id": int(deal["deal_id"]), "discriminator": deal["discriminator"],
+                    "currency_cd": deal["currency_id"], "report_dttm": report.isoformat(),
+                    "payment_dttm": day.isoformat(), "payment_type": "principal_payment",
+                    "principal_amt": principal, "interest_amt": interest,
+                    "sub_interest_amt": 0, "remaining_balance": balance,
+                }
+                for day, principal, interest, balance in payments
+            ]
+            return {"status": "success", "deals_loaded": 1, "cashflows_generated": len(flows),
+                    "errors": 0, "row_errors": 0, "cashflows": flows}
+
+        request_cashflows.side_effect = calculate
+        _, _, report = compare_portfolio(
+            before_date=before_date, after_date=after_date, count=1, seed=42,
+            discount_rate=Decimal(0), calculator_url="http://calculator",
+        )
+        initial, rolled = portfolios
+        self.assertEqual(rolled["deal_id"], initial["deal_id"])
+        self.assertEqual(rolled["deal_dttm"], initial["deal_dttm"])
+        self.assertEqual(rolled["maturity_dttm"], initial["maturity_dttm"])
+        self.assertEqual(rolled["interest_rate"], initial["interest_rate"])
+        self.assertEqual(int(initial["current_principal_amt"]) - int(rolled["current_principal_amt"]), 10000)
+        self.assertEqual(rolled["interest_payment_rule_start_dttm"], "30.09.2026")
+        self.assertEqual(rolled["regular_payment_rule_start_dttm"], "30.09.2026")
+        self.assertEqual(rolled["accrued_interest"], "0.00")
+        self.assertEqual(report["matched_deals"], 1)
+        self.assertEqual(report["portfolio"]["delta_pv"], "-11000.00")
+        self.assertEqual(report["portfolio"]["settled_cash"], "11000.00")
+        self.assertEqual(report["portfolio"]["settled_payments_effect"], "-11000.00")
+        self.assertEqual(report["portfolio"]["recalculation_effect"], "0.00")
 
     @staticmethod
     def deposit_response():
