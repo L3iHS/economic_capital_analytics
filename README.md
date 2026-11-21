@@ -15,6 +15,7 @@
 | Подготовиться к первому спринту | [Теория, презентация, текст выступления и вопросы](docs/sprints/01/README.md) |
 | Найти план и устройство проекта | [Карта документации](docs/README.md) |
 | Запустить расчёт ANN, RGM и SIMPLE | [Инструкция и Python API](docs/development/cashflows.md) |
+| Сгенерировать сделки и отправить в калькулятор команды 1 | [Инструкция по интеграции](docs/development/case1-integration.md) |
 | Понять, как факторы и дисконт-факторы меняют PV сделки | [Разбор результатов](docs/learning/cashflows/sensitivity.md) · [запуск расчёта](docs/development/valuation.md) |
 | Запустить дашборд | [Инструкция к интерфейсу](frontend/README.md) |
 
