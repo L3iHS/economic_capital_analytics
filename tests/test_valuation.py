@@ -82,6 +82,56 @@ class SensitivityTests(unittest.TestCase):
                 self.assertAlmostEqual(scenario["pv"][curve_id] - self.data["deal"]["pv"][curve_id],
                                        delta["total"], delta=0.02)
 
+    def test_payment_rows_come_from_the_original_and_changed_schedules(self):
+        original = self.data["deal"]
+        expected = reference()["payments"]
+        self.assertEqual([row["date"] for row in original["payments"]], [row["date"] for row in expected])
+        for actual, workbook in zip(original["payments"], expected):
+            for field in ("principal", "interest", "cashflow", "balance"):
+                self.assertAlmostEqual(D(actual[field]), D(workbook[field]), delta=D("0.01"))
+        for scenario in self.data["scenarios"]:
+            self.assertEqual(len(scenario["payments"]), scenario["flows"]["payments"])
+        settled = next(s for s in self.data["scenarios"] if s["id"] == "settle-maturity")
+        self.assertEqual(settled["payments"][-1]["balance"], "0.00")
+
+    def test_payment_days_and_curve_details_reproduce_workbook(self):
+        original = self.data["deal"]
+        first = original["payments"][0]
+        self.assertEqual(first["accrual_start"], "2022-08-22")
+        self.assertEqual(first["accrual_days"], 31)
+        self.assertEqual(first["days_to_payment"], 22)
+        self.assertAlmostEqual(first["accrual_fraction"], 31 / 365)
+        self.assertEqual(first["opening_balance"], "3646037.89")
+        grid = self.data["payment_discounting"]
+        expected = reference()
+        discount = grid["base"][first["date"]]
+        self.assertEqual(discount["bucket"], "1m")
+        self.assertEqual(discount["tenor"], 0.0417)
+        self.assertAlmostEqual(float(discount["factor"]), float(expected["discount_factors"]["1m"]["base"]))
+        exact = grid["base-exact"][first["date"]]
+        self.assertAlmostEqual(exact["tenor"], 22 / 365)
+        self.assertAlmostEqual(float(exact["factor"]), (1 + exact["rate"]) ** -exact["tenor"])
+        self.assertNotEqual(discount["factor"], exact["factor"])
+        for row, workbook in zip(original["payments"], expected["payments"], strict=True):
+            self.assertEqual(grid["base"][row["date"]]["bucket"], workbook["bucket"])
+            for curve_id in ("base", "stress"):
+                target = D(workbook["cashflow"]) * D(expected["discount_factors"][workbook["bucket"]][curve_id])
+                self.assertAlmostEqual(D(row["pv"][curve_id]), target, delta=D("0.00001"))
+        for result in (original, *self.data["scenarios"]):
+            for curve_id in self.curve_ids:
+                total = sum(D(row["pv"][curve_id]) for row in result["payments"])
+                self.assertAlmostEqual(total, D(str(result["pv"][curve_id])), delta=D("0.00501"))
+
+    def test_synthetic_inputs_produce_payments_without_workbook_tables(self):
+        fixture = reference()
+        inputs = {field: fixture[field] for field in ("record", "discount_factors", "options")}
+        inputs["record"]["deal_id"] = "synthetic-example"
+        result = analyse(inputs, source="synthetic-reference.json")
+        self.assertEqual(result["checks"], [])
+        self.assertEqual(result["source"], {"file": "synthetic-reference.json"})
+        self.assertEqual(len(result["deal"]["payments"]), result["deal"]["flows"]["payments"])
+        self.assertGreater(len(result["scenarios"][0]["payments"]), 0)
+
     def test_principal_scales_present_value_linearly(self):
         scenario = next(s for s in self.data["scenarios"] if s["id"] == "principal-up")
         for curve_id in self.curve_ids:

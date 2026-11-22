@@ -10,6 +10,31 @@ export interface CashFlowSummary {
   average_life: number;
 }
 
+export interface PaymentRow {
+  date: string;
+  accrual_start?: string;
+  accrual_days?: number;
+  accrual_fraction?: number;
+  days_to_payment?: number;
+  opening_balance?: string;
+  principal: string;
+  interest: string;
+  cashflow: string;
+  /** Remaining principal after this payment. */
+  balance: string;
+  pv?: Record<string, string>;
+}
+
+export interface PaymentDiscount {
+  bucket: string;
+  tenor: number;
+  factor: string;
+  /** Annual effective rate at the tenor used to discount this payment. */
+  rate: number;
+}
+
+export type PaymentDiscounting = Record<string, Record<string, PaymentDiscount>>;
+
 export interface CurvePoint {
   bucket: string;
   tenor: number;
@@ -37,8 +62,11 @@ export interface SensitivityScenario {
   label: string;
   change: string;
   flows: CashFlowSummary;
+  day_count?: string;
+  payments?: PaymentRow[];
   pv: Record<string, number>;
   delta: Record<string, PvDelta>;
+  curve_interaction?: Record<string, number>;
   explanation: string[];
   warnings: string[];
 }
@@ -59,7 +87,8 @@ export interface SensitivityCheck {
 }
 
 export interface DealSensitivity {
-  source: { file: string; sheet: string };
+  source: { file: string; sheet?: string };
+  market?: { curve_date: string; quote_time: string; scenario_version: string };
   deal: {
     id: string;
     kind: string;
@@ -71,10 +100,12 @@ export interface DealSensitivity {
     day_count: string;
     settle_maturity: boolean;
     flows: CashFlowSummary;
+    payments?: PaymentRow[];
     pv: Record<string, number>;
     warnings: string[];
   };
   curves: DiscountCurve[];
+  payment_discounting?: PaymentDiscounting;
   scenarios: SensitivityScenario[];
   curve_changes: CurveChange[];
   checks: SensitivityCheck[];

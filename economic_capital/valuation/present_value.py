@@ -10,24 +10,38 @@ D = Decimal
 
 
 @dataclass(frozen=True)
+class PaymentValue:
+    bucket_index: int
+    factor: Decimal
+    total: Decimal
+
+
+@dataclass(frozen=True)
 class Valuation:
     curve_id: str
     total: Decimal
     principal: Decimal
     interest: Decimal
     by_bucket: tuple[Decimal, ...]
+    payments: tuple[PaymentValue, ...] = ()
 
 
-def present_value(result: ScheduleResult, report: date, curve: DiscountCurve) -> Valuation:
-    """PV = sum(CF_i * DF_bucket(i)); principal and interest legs are valued separately."""
+def present_value(
+    result: ScheduleResult, report: date, curve: DiscountCurve, *, include_payments: bool = False,
+) -> Valuation:
+    """Value each cash flow with the curve's method and sum the principal and interest legs."""
     with localcontext() as context:
         context.prec = 50
         principal, interest = D(0), D(0)
         by_bucket = [D(0)] * len(curve.buckets)
+        payments = []
         for row in result.rows:
             index = curve.bucket_index(report, row.date)
             factor = curve.factor(report, row.date)
             principal += row.principal * factor
             interest += row.interest * factor
-            by_bucket[index] += row.cashflow * factor
-        return Valuation(curve.id, principal + interest, principal, interest, tuple(by_bucket))
+            payment_pv = row.cashflow * factor
+            by_bucket[index] += payment_pv
+            if include_payments:
+                payments.append(PaymentValue(index, factor, payment_pv))
+        return Valuation(curve.id, principal + interest, principal, interest, tuple(by_bucket), tuple(payments))

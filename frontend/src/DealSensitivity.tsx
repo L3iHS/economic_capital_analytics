@@ -1,6 +1,7 @@
-import { Component, lazy, Suspense, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { dealSensitivity } from './data/dealSensitivity';
+import PaymentSchedule from './components/PaymentSchedule';
+import { dealSensitivity, loadMarketSensitivity } from './data/dealSensitivity';
 import {
   formatDate, formatMillions, formatPercent, formatRub, formatSignedRub, formatSignedWhole, rankScenarios, rateRange,
 } from './domain/sensitivity';
@@ -10,6 +11,10 @@ import d from './DealSensitivity.module.css';
 
 const DeltaBarChart = lazy(() => import('./components/DeltaBarChart'));
 const CurveChart = lazy(() => import('./components/CurveChart'));
+
+type MarketResource = Awaited<ReturnType<typeof loadMarketSensitivity>>
+  | { status: 'loading' }
+  | { status: 'error'; message: string };
 
 class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -57,7 +62,7 @@ function ScenarioDetail({ result, scenario, onClose }: {
     <div className={d.detailTables}>
       <table className={d.compareTable}>
         <caption>Денежные потоки</caption>
-        <thead><tr><th scope="col">Показатель</th><th scope="col">Excel</th><th scope="col">Сценарий</th></tr></thead>
+        <thead><tr><th scope="col">Показатель</th><th scope="col">Исходный график</th><th scope="col">Сценарий</th></tr></thead>
         <tbody>{flowRows.map((row) => <tr key={row.key}>
           <th scope="row">{row.label}</th>
           <td>{row.format(result.deal.flows[row.key])}</td>
@@ -66,7 +71,9 @@ function ScenarioDetail({ result, scenario, onClose }: {
       </table>
       <table className={d.compareTable}>
         <caption>ΔPV на разных дисконт-факторах, ₽</caption>
-        <thead><tr><th scope="col">Кривая</th><th scope="col">ΔPV</th><th scope="col">через проценты</th><th scope="col">через тело</th></tr></thead>
+        <thead><tr><th scope="col">Кривая</th><th scope="col">ΔPV</th><th scope="col">через проценты</th><th scope="col">через тело</th>
+          {scenario.curve_interaction && <th scope="col">к эффекту на базовой кривой</th>}
+        </tr></thead>
         <tbody>{result.curves.map((curve) => {
           const delta = scenario.delta[curve.id]!;
           return <tr key={curve.id}>
@@ -74,6 +81,7 @@ function ScenarioDetail({ result, scenario, onClose }: {
             <td data-kind={kindOf(delta.total)}>{formatSignedRub(delta.total)}</td>
             <td>{formatSignedRub(delta.interest)}</td>
             <td>{formatSignedRub(delta.principal)}</td>
+            {scenario.curve_interaction && <td>{formatSignedRub(scenario.curve_interaction[curve.id]!)}</td>}
           </tr>;
         })}</tbody>
       </table>
@@ -86,16 +94,11 @@ function DealSummary({ result, curveId }: { result: DealSensitivity; curveId: st
   const curve = result.curves.find((item) => item.id === curveId)!;
   const pv = deal.pv[curveId]!;
   const [low, high] = rateRange(curve);
-  const position = low > deal.rate
-    ? `выше ставки сделки ${formatPercent(deal.rate)}, поэтому будущие платежи стоят меньше остатка долга.`
-    : high < deal.rate
-      ? `ниже ставки сделки ${formatPercent(deal.rate)}, поэтому будущие платежи стоят больше остатка долга.`
-      : `по разные стороны от ставки сделки ${formatPercent(deal.rate)}.`;
   const passed = result.checks.every((check) => check.status === 'passed');
   const metrics = [
     { label: 'Остаток долга', value: formatMillions(deal.principal) },
     { label: `PV · ${curve.name}`, value: formatMillions(pv) },
-    { label: 'PV к остатку', value: formatPercent(pv / deal.principal), unit: 'от долга' },
+    { label: 'PV к остатку', value: deal.principal === 0 ? '—' : formatPercent(pv / deal.principal), unit: 'от долга' },
   ];
   return <section className={s.summaryRow} aria-label="Сделка и её оценка">
     <div className={s.metrics}>
@@ -109,18 +112,81 @@ function DealSummary({ result, curveId }: { result: DealSensitivity; curveId: st
     <div className={s.analysis}>
       <h2 className={s.sectionTitle}>Сделка №{deal.id}</h2>
       <p className={s.analysisText}>
-        <span>{deal.kind}, {formatPercent(deal.rate)} годовых, {deal.flows.payments} ежемесячных платежей
+        <span>{deal.kind}, {formatPercent(deal.rate)} годовых, {deal.flows.payments} платежей
           с {formatDate(deal.report_date)} до {formatDate(deal.maturity)}.</span><br />
-        <span>Ставки кривой «{curve.name}» {formatPercent(low)}–{formatPercent(high)} годовых — {position}</span><br />
-        <span>{passed ? 'Сверка с Excel пройдена: PV базы и стресса и бакеты всех платежей совпадают.'
-          : 'Сверка с Excel не пройдена — см. раздел проверок.'}</span>
+        <span>Ставки кривой «{curve.name}» {formatPercent(low)}–{formatPercent(high)} годовых.</span><br />
+        {result.market
+          ? <span>Котировка MOEX от {formatDate(result.market.curve_date)}, {result.market.quote_time}.</span>
+          : result.checks.length > 0 && <span>{passed ? 'Сверка с Excel пройдена: PV базы и стресса и бакеты всех платежей совпадают.'
+            : 'Расхождения с Excel указаны в разделе проверок.'}</span>}
       </p>
     </div>
   </section>;
 }
 
-export default function DealSensitivityPage({ result = dealSensitivity }: { result?: DealSensitivity }) {
-  const [curveId, setCurveId] = useState(result.curves[0]!.id);
+export default function DealSensitivityPage() {
+  const [source, setSource] = useState<'excel' | 'moex'>('excel');
+  const [market, setMarket] = useState<MarketResource>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const [selectedCurveId, setSelectedCurveId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (source !== 'moex') return;
+    const controller = new AbortController();
+    loadMarketSensitivity(controller.signal).then((response) => {
+      if (!controller.signal.aborted) setMarket(response);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) setMarket({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Не удалось получить расчёт MOEX.',
+      });
+    });
+    return () => controller.abort();
+  }, [source, attempt]);
+
+  const result = source === 'excel' ? dealSensitivity : market.status === 'ready' ? market.result : null;
+  const curveId = result?.curves.find((curve) => curve.id === selectedCurveId)?.id ?? result?.curves[0]?.id;
+  return <>
+    <div className={s.titleRow}>
+      <h1 className={s.title}>Чувствительность PV сделки</h1>
+      <div className={d.selectionControls}>
+        <label className={s.selectorLabel}>
+          <span>Источник кривых</span>
+          <select className={s.periodSelect} value={source} onChange={(event) => {
+            setMarket({ status: 'loading' });
+            setSelectedCurveId(null);
+            setSource(event.target.value === 'moex' ? 'moex' : 'excel');
+          }}>
+            <option value="excel">{dealSensitivity.source.sheet ? 'Excel' : 'Локальный JSON'}</option>
+            <option value="moex">MOEX · команда 2</option>
+          </select>
+        </label>
+        {result && <label className={s.selectorLabel}>
+          <span>Дисконт-факторы</span>
+          <select className={s.periodSelect} value={curveId} onChange={(event) => setSelectedCurveId(event.target.value)}>
+            {result.curves.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>}
+      </div>
+    </div>
+    {result && curveId && <DealSensitivityResult key={source} result={result} curveId={curveId} onCurveSelect={setSelectedCurveId} />}
+    {source === 'moex' && market.status === 'loading' &&
+      <p role="status" className={s.loading}>Загружаем кривые MOEX и рассчитываем PV. Первый запрос может занять несколько минут.</p>}
+    {source === 'moex' && market.status === 'missing' &&
+      <div role="status" className={s.emptyState}><p>{market.message}</p></div>}
+    {source === 'moex' && market.status === 'error' && <div role="alert" className={s.errorState}>
+      <p>{market.message}</p>
+      <button className={s.retryButton} onClick={() => {
+        setMarket({ status: 'loading' });
+        setAttempt((current) => current + 1);
+      }}>Повторить</button>
+    </div>}
+  </>;
+}
+
+function DealSensitivityResult({ result, curveId, onCurveSelect }: {
+  result: DealSensitivity; curveId: string; onCurveSelect: (id: string) => void;
+}) {
   const [scenarioId, setScenarioId] = useState<string | null>(null);
   const curve = result.curves.find((item) => item.id === curveId)!;
   const ranked = rankScenarios(result, curveId);
@@ -137,15 +203,6 @@ export default function DealSensitivityPage({ result = dealSensitivity }: { resu
   }
 
   return <>
-    <div className={s.titleRow}>
-      <h1 className={s.title}>Чувствительность PV сделки</h1>
-      <label className={s.selectorLabel}>
-        <span>Дисконт-факторы</span>
-        <select className={s.periodSelect} value={curveId} onChange={(event) => setCurveId(event.target.value)}>
-          {result.curves.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label>
-    </div>
     <DealSummary result={result} curveId={curveId} />
 
     <div className={s.workspace}>
@@ -168,7 +225,7 @@ export default function DealSensitivityPage({ result = dealSensitivity }: { resu
       </section>
       <section className={s.tablePanel} aria-labelledby="scenario-table-title">
         <div className={s.panelHeader}><h2 className={s.panelTitle} id="scenario-table-title">Сценарии</h2></div>
-        <p className={s.tableHint}>Остальные входы равны Excel. Выберите сценарий для объяснения.</p>
+        <p className={s.tableHint}>Выберите сценарий, чтобы сравнить эффект на разных кривых.</p>
         <table className={s.factorTable}>
           <caption className={s.srOnly}>Изменение PV по сценариям, ₽</caption>
           <thead><tr><th scope="col">Сценарий</th><th scope="col">ΔPV, ₽</th><th scope="col">к PV</th></tr></thead>
@@ -180,12 +237,16 @@ export default function DealSensitivityPage({ result = dealSensitivity }: { resu
                 <span className={s.factorMarker} aria-hidden="true" />{scenario.label}
               </button></td>
               <td>{formatSignedRub(delta)}</td>
-              <td>{formatPercent(delta / basePv)}</td>
+              <td>{basePv === 0 ? '—' : formatPercent(delta / basePv)}</td>
             </tr>;
           })}</tbody>
         </table>
       </section>
     </div>
+    <PaymentSchedule payments={selected ? selected.payments : result.deal.payments}
+      label={selected ? selected.label : 'Исходный график'} curve={curve} baseCurveId={baseCurve.id}
+      dayCount={selected ? selected.day_count : result.deal.day_count}
+      discounts={result.payment_discounting?.[curveId]} />
     {selected ? <ScenarioDetail result={result} scenario={selected} onClose={close} /> : <div id="scenario-details" />}
 
     <div className={`${s.sectionHeader} ${d.sectionGap}`}>
@@ -204,14 +265,14 @@ export default function DealSensitivityPage({ result = dealSensitivity }: { resu
       </section>
       <section className={s.tablePanel} aria-labelledby="curve-table-title">
         <div className={s.panelHeader}><h2 className={s.panelTitle} id="curve-table-title">PV сделки</h2></div>
-        <p className={s.tableHint}>Выберите кривую, чтобы пересчитать сценарии выше.</p>
+        <p className={s.tableHint}>Выберите кривую, чтобы увидеть сценарии на ней.</p>
         <table className={s.factorTable}>
           <caption className={s.srOnly}>PV сделки на разных кривых</caption>
           <thead><tr><th scope="col">Кривая</th><th scope="col">PV, ₽</th><th scope="col">к базовой</th></tr></thead>
           <tbody>{result.curves.map((item) => {
             const delta = result.deal.pv[item.id]! - result.deal.pv[baseCurve.id]!;
             return <tr key={item.id} className={curveId === item.id ? s.rowSelected : undefined} data-kind={kindOf(delta)}>
-              <td><button className={s.factorButton} aria-pressed={curveId === item.id} onClick={() => setCurveId(item.id)}>
+              <td><button className={s.factorButton} aria-pressed={curveId === item.id} onClick={() => onCurveSelect(item.id)}>
                 <span className={s.factorMarker} aria-hidden="true" />{item.name}
               </button></td>
               <td>{formatRub(result.deal.pv[item.id]!)}</td>
@@ -250,8 +311,10 @@ export default function DealSensitivityPage({ result = dealSensitivity }: { resu
     </div>
     <ul className={d.assumptions}>{result.assumptions.map((line) => <li key={line}>{line}</li>)}</ul>
     <footer className={s.footer}>
-      <span className={s.sourceTag}>Источник: {result.source.file}, лист «{result.source.sheet}»</span>
-      <span>Чувствительность расчётной модели одной сделки, а не вывод о причинах</span>
+      <span className={s.sourceTag}>Входы сделки · {result.source.file}</span>
+      {result.market
+        ? <span>Калибровка стрессов · {result.market.scenario_version}</span>
+        : result.source.sheet && <span>Лист «{result.source.sheet}»</span>}
     </footer>
   </>;
 }
