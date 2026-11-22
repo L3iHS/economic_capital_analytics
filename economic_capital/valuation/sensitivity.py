@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, localcontext
 
-from ..cashflows.dates import shift_date
+from ..cashflows.dates import shift_date, year_fraction
 from ..cashflows.models import CalculationOptions, ScheduleResult
 from ..cashflows.records import as_date, calculate_record
 from .curves import STANDARD_BUCKETS, DiscountCurve
@@ -110,7 +110,35 @@ def _money(value: Decimal) -> float:
 
 def _calculate(record, options, curves, report) -> Calculated:
     schedule = calculate_record(record, options=options)
-    return Calculated(schedule, {c.id: present_value(schedule, report, c) for c in curves})
+    return Calculated(schedule, {c.id: present_value(schedule, report, c, include_payments=True) for c in curves})
+
+
+def _payment_rows(calc: Calculated, curves: tuple[DiscountCurve, ...], report: date, discounting: dict) -> list[dict]:
+    schedule = calc.schedule
+    records: list[dict] = schedule.payment_records(round_to_cents=True)
+    for index, (row, record) in enumerate(zip(schedule.rows, records, strict=True)):
+        days = (row.date - report).days
+        record["days_to_payment"] = days
+        record["opening_balance"] = format(row.balance + row.principal, ".2f")
+        if row.accrual_start is not None:
+            record["accrual_start"] = row.accrual_start.isoformat()
+            record["accrual_days"] = (row.date - row.accrual_start).days
+            record["accrual_fraction"] = float(year_fraction(row.accrual_start, row.date, schedule.day_count))
+
+        pv = {}
+        for curve in curves:
+            value = calc.valuations[curve.id].payments[index]
+            pv[curve.id] = format(value.total, ".8f")
+            by_date = discounting[curve.id]
+            if record["date"] not in by_date:
+                bucket = curve.buckets[value.bucket_index]
+                tenor = bucket.tenor if curve.method == "bucket" else D(days) / 365
+                by_date[record["date"]] = dict(
+                    bucket=bucket.label, tenor=float(tenor), factor=format(value.factor, ".15g"),
+                    rate=float((-value.factor.ln() / tenor).exp() - 1),
+                )
+        record["pv"] = pv
+    return records
 
 
 def _flows(calc: Calculated, report: date) -> dict:
@@ -227,6 +255,8 @@ def _analyse_curves(
         base_calc = _calculate(record, options, curves, report)
         base_flows = _flows(base_calc, report)
         base_pv = {c.id: _money(base_calc.valuations[c.id].total) for c in curves}
+        payment_discounting = {curve.id: {} for curve in curves}
+        base_payments = _payment_rows(base_calc, curves, report, payment_discounting)
 
         scenarios = []
         for scenario in standard_scenarios(record, options):
@@ -241,6 +271,8 @@ def _analyse_curves(
             scenarios.append(dict(
                 id=scenario.id, factor=scenario.factor, label=scenario.label, change=scenario.change,
                 flows=flows, pv={c.id: _money(calc.valuations[c.id].total) for c in curves}, delta=deltas,
+                day_count=calc.schedule.day_count,
+                payments=_payment_rows(calc, curves, report, payment_discounting),
                 explanation=_scenario_explanation(scenario, base_flows, flows, deltas, curves, base_pv[base.id]),
                 warnings=[w for w in calc.schedule.warnings if w not in base_calc.schedule.warnings]))
 
@@ -258,10 +290,12 @@ def _analyse_curves(
                 rate=float(D(str(record["interest_rate"]))), report_date=report.isoformat(),
                 maturity=as_date(record["maturity_dttm"]).isoformat(),
                 period=str(record.get("regular_payment_rule_period_cd", "")),
-                day_count=options.day_count_override or str(record.get("day_convention_cd", "")),
+                day_count=base_calc.schedule.day_count,
                 settle_maturity=options.settle_maturity, flows=base_flows, pv=base_pv,
+                payments=base_payments,
                 warnings=list(base_calc.schedule.warnings)),
             curves=[_curve_payload(c) for c in curves],
+            payment_discounting=payment_discounting,
             scenarios=scenarios, curve_changes=curve_changes,
         ), base_calc
 
@@ -279,17 +313,24 @@ def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
                            "Дисконт-факторы стрессового сценария, строка 11: короткие ставки ниже, длинные выше базовых.")
     curves = curve_set(base, stress, D(str(key_rate)) if key_rate is not None else None)
     result, base_calc = _analyse_curves(record, options, curves)
+    checks = _reference_checks(reference, base_calc, base, as_date(record["report_dttm"]))
+    options_description = (
+        "Базовый график рассчитан по конвенции процентов "
+        f"{options.day_count_override or record.get('day_convention_cd') or 'ACT/ACT ISDA'}. "
+        + ("Остаток основного долга погашается на дату окончания."
+           if options.settle_maturity else "Остаток основного долга в конце не доплачивается.")
+    )
     return dict(
-        source=dict(file=source, sheet="1 сделка"),
+        source=dict(file=source, sheet="1 сделка") if checks else dict(file=source),
         **result,
-        checks=_reference_checks(reference, base_calc, base, as_date(record["report_dttm"])),
+        checks=checks,
         assumptions=[
-            "Меняется ровно один вход сделки; остальные равны значениям листа «1 сделка».",
+            "Меняется ровно один вход сделки; остальные сохраняют исходные значения.",
             "Кривые из Excel и их сдвиги дисконтируют платёж фактором его бакета, как в Excel: бакет — первый срок сетки, "
             "конец которого не раньше даты платежа, а фактор относится к середине бакета.",
             "Кривые «точный срок» и плоская ставка дисконтируют платёж на его собственный срок (ACT/365); "
             "между сроками сетки непрерывная ставка интерполируется линейно, за пределами сетки — постоянна.",
-            "Базовый график повторяет правила Excel: проценты ACT/365, остаток после последнего платежа не доплачивается.",
+            options_description,
             "Сдвиг ±100 б.п. применяется к непрерывной ставке на сроке бакета: DF' = DF·exp(∓0,01·t). "
             "Ставки кривых показаны как годовые эффективные: (1/DF)^(1/t) − 1.",
             "PV — приведённая стоимость будущих платежей клиента. Фондирование, расходы, досрочные погашения и дефолты не учитываются.",

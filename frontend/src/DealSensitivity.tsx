@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import PaymentSchedule from './components/PaymentSchedule';
 import { dealSensitivity, loadMarketSensitivity } from './data/dealSensitivity';
 import {
   formatDate, formatMillions, formatPercent, formatRub, formatSignedRub, formatSignedWhole, rankScenarios, rateRange,
@@ -116,7 +117,7 @@ function DealSummary({ result, curveId }: { result: DealSensitivity; curveId: st
         <span>Ставки кривой «{curve.name}» {formatPercent(low)}–{formatPercent(high)} годовых.</span><br />
         {result.market
           ? <span>Котировка MOEX от {formatDate(result.market.curve_date)}, {result.market.quote_time}.</span>
-          : <span>{passed ? 'Сверка с Excel пройдена: PV базы и стресса и бакеты всех платежей совпадают.'
+          : result.checks.length > 0 && <span>{passed ? 'Сверка с Excel пройдена: PV базы и стресса и бакеты всех платежей совпадают.'
             : 'Расхождения с Excel указаны в разделе проверок.'}</span>}
       </p>
     </div>
@@ -156,7 +157,7 @@ export default function DealSensitivityPage() {
             setSelectedCurveId(null);
             setSource(event.target.value === 'moex' ? 'moex' : 'excel');
           }}>
-            <option value="excel">Excel</option>
+            <option value="excel">{dealSensitivity.source.sheet ? 'Excel' : 'Локальный JSON'}</option>
             <option value="moex">MOEX · команда 2</option>
           </select>
         </label>
@@ -242,6 +243,10 @@ function DealSensitivityResult({ result, curveId, onCurveSelect }: {
         </table>
       </section>
     </div>
+    <PaymentSchedule payments={selected ? selected.payments : result.deal.payments}
+      label={selected ? selected.label : 'Исходный график'} curve={curve} baseCurveId={baseCurve.id}
+      dayCount={selected ? selected.day_count : result.deal.day_count}
+      discounts={result.payment_discounting?.[curveId]} />
     {selected ? <ScenarioDetail result={result} scenario={selected} onClose={close} /> : <div id="scenario-details" />}
 
     <div className={`${s.sectionHeader} ${d.sectionGap}`}>
@@ -309,7 +314,7 @@ function DealSensitivityResult({ result, curveId, onCurveSelect }: {
       <span className={s.sourceTag}>Входы сделки · {result.source.file}</span>
       {result.market
         ? <span>Калибровка стрессов · {result.market.scenario_version}</span>
-        : <span>Лист «{result.source.sheet}»</span>}
+        : result.source.sheet && <span>Лист «{result.source.sheet}»</span>}
     </footer>
   </>;
 }

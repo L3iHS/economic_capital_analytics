@@ -30,9 +30,13 @@ def _principal_schedule(deal: Deal) -> dict[date, Decimal] | None:
     return dict(payments)
 
 
-def _initial_accrual(deal, options, interest_rule, principal_dates, equal_part, explicit, convention):
+def _initial_accrual(deal, interest_rule, equal_part, explicit, convention):
     if deal.accrued_interest is not None:
-        return decimal_value(deal.accrued_interest, "accrued interest"), ()
+        accrued = decimal_value(deal.accrued_interest, "accrued interest")
+        start = deal.last_interest_date if accrued else deal.report_date
+        if start is not None and not deal.start_date <= start <= deal.report_date:
+            start = None
+        return accrued, start, ()
     if deal.last_interest_date is not None:
         start = deal.last_interest_date
     elif deal.interest_dates is not None:
@@ -56,7 +60,7 @@ def _initial_accrual(deal, options, interest_rule, principal_dates, equal_part, 
         cursor = when
     accrued += deal.rates.interest(balance, cursor, deal.report_date, convention)
     warnings = (f"Accrued interest inferred from {start.isoformat()}",) if start < deal.report_date else ()
-    return accrued, warnings
+    return accrued, start, warnings
 
 
 def calculate_schedule(deal: Deal, options: CalculationOptions | None = None) -> ScheduleResult:
@@ -83,7 +87,7 @@ def calculate_schedule(deal: Deal, options: CalculationOptions | None = None) ->
         if direction > 0:
             return result
         return replace(result, opening_principal=principal,
-                       rows=tuple(Payment(r.date, -r.principal, -r.interest, -r.balance)
+                       rows=tuple(replace(r, principal=-r.principal, interest=-r.interest, balance=-r.balance)
                                   for r in result.rows))
 
 
@@ -124,12 +128,12 @@ def _calculate(deal: Deal, options: CalculationOptions) -> ScheduleResult:
     if options.settle_maturity:
         principal_dates = tuple(sorted(set(principal_dates) | {deal.maturity}))
     equal_part = _cash(principal / len(principal_dates), options) if principal_dates else D(0)
-    accrued, inferred = _initial_accrual(deal, options, interest_rule, principal_dates,
-                                        equal_part, explicit, convention)
+    accrued, accrual_start, inferred = _initial_accrual(deal, interest_rule, equal_part, explicit, convention)
     warnings = tuple(dict.fromkeys(deal.warnings + inferred))
     if principal == 0:
+        # Zero principal keeps only the accrued amount already calculated as of the report date.
         rows = (Payment(interest_dates[0], D(0), _cash(accrued, options), D(0)),) if accrued else ()
-        return ScheduleResult(deal.deal_id, principal, rows, warnings, deal.currency)
+        return ScheduleResult(deal.deal_id, principal, rows, warnings, deal.currency, convention)
     events = sorted(set(principal_dates) | set(interest_dates))
     balance, cursor = principal, deal.report_date
     rate_seen = deal.rates.at(deal.report_date)
@@ -144,8 +148,9 @@ def _calculate(deal: Deal, options: CalculationOptions) -> ScheduleResult:
     rows = []
     for when in events:
         accrued += deal.rates.interest(balance, cursor, when, convention)
-        interest = _cash(accrued, options) if when in interest_dates else D(0)
-        if when in interest_dates:
+        pays_interest = when in interest_dates
+        interest = _cash(accrued, options) if pays_interest else D(0)
+        if pays_interest:
             accrued = D(0)
         repayment = D(0)
         if when in principal_dates:
@@ -171,7 +176,8 @@ def _calculate(deal: Deal, options: CalculationOptions) -> ScheduleResult:
                     raise ValueError("Rounded explicit principal repayment exceeds the remaining balance")
                 repayment = balance
         balance -= repayment
-        rows.append(Payment(when, repayment, interest, balance))
+        rows.append(Payment(when, repayment, interest, balance, accrual_start if pays_interest else None))
+        if pays_interest:
+            accrual_start = when
         cursor = when
-    return ScheduleResult(deal.deal_id, principal, tuple(rows),
-                          tuple(dict.fromkeys(deal.warnings + inferred)), deal.currency)
+    return ScheduleResult(deal.deal_id, principal, tuple(rows), warnings, deal.currency, convention)

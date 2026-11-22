@@ -40,6 +40,8 @@ class EngineTests(unittest.TestCase):
         result = calculate_schedule(terms)
         self.assertEqual([r.date for r in result.rows], [date(2023, 1, 15), date(2023, 1, 31), date(2023, 2, 1)])
         self.assertEqual([r.principal for r in result.rows], [D(40), D(0), D(60)])
+        self.assertIsNone(result.rows[0].accrual_start)
+        self.assertEqual(result.rows[1].accrual_start, terms.report_date)
         self.assertAlmostEqual(float(result.rows[1].interest), 0.7758904109589041)
         self.assertAlmostEqual(float(result.rows[2].interest), 0.019726027397260273)
 
@@ -48,6 +50,7 @@ class EngineTests(unittest.TestCase):
                      rates=RateCurve((RatePoint(date(2023, 1, 1), D("0.365")),)), accrued_interest=D(0))
         result = calculate_schedule(terms)
         self.assertEqual(result.rows[0].interest, D("1.7"))
+        self.assertEqual(result.rows[0].accrual_start, terms.report_date)
 
     def test_missing_accrued_interest_includes_elapsed_coupon_days(self):
         terms = deal(report_date=date(2023, 1, 15), principal=D(100),
@@ -57,7 +60,10 @@ class EngineTests(unittest.TestCase):
     def test_supplied_accrued_interest_is_paid_only_once(self):
         terms = deal(principal=D(100), accrued_interest=D(7),
                      rates=RateCurve((RatePoint(date(2023, 1, 1), D(0)),)))
-        self.assertEqual([r.interest for r in calculate_schedule(terms).rows], [D(7), D(0), D(0)])
+        rows = calculate_schedule(terms).rows
+        self.assertEqual([r.interest for r in rows], [D(7), D(0), D(0)])
+        self.assertIsNone(rows[0].accrual_start)
+        self.assertEqual(rows[1].accrual_start, rows[0].date)
 
     def test_rate_reset_splits_interest_inside_coupon(self):
         curve = RateCurve((RatePoint(date(2023, 1, 1), D("0.1")),

@@ -65,7 +65,14 @@ class MarketCurvesTests(unittest.TestCase):
         self.assertLess(pv["moex-parallel-up"], pv["moex-base"])
         self.assertLess(pv["moex-base"], pv["moex-parallel-down"])
         self.assertEqual(len(result["scenarios"]), 11)
+        self.assertEqual(len(result["deal"]["payments"]), result["deal"]["flows"]["payments"])
+        payment = result["deal"]["payments"][0]
+        discount = result["payment_discounting"]["moex-base"][payment["date"]]
+        self.assertAlmostEqual(discount["tenor"], payment["days_to_payment"] / 365)
+        self.assertAlmostEqual(discount["rate"], 0.1)
+        self.assertEqual(payment["accrual_days"], 31)
         for scenario in result["scenarios"]:
+            self.assertEqual(len(scenario["payments"]), scenario["flows"]["payments"])
             self.assertEqual(scenario["delta"].keys(), pv.keys())
             self.assertAlmostEqual(
                 scenario["curve_interaction"]["moex-parallel-up"],
