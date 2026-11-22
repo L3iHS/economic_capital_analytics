@@ -39,6 +39,7 @@ export interface SensitivityScenario {
   flows: CashFlowSummary;
   pv: Record<string, number>;
   delta: Record<string, PvDelta>;
+  curve_interaction?: Record<string, number>;
   explanation: string[];
   warnings: string[];
 }
@@ -60,6 +61,7 @@ export interface SensitivityCheck {
 
 export interface DealSensitivity {
   source: { file: string; sheet: string };
+  market?: { curve_date: string; quote_time: string; scenario_version: string };
   deal: {
     id: string;
     kind: string;

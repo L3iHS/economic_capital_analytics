@@ -247,7 +247,7 @@ export default function App() {
         {pages.map((item) => <button key={item.id} className={`${s.navButton} ${page === item.id ? s.navActive : ''}`}
           aria-current={page === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}>{item.label}</button>)}
       </nav>
-      <span className={s.demoTag}>{page === 'deal' ? 'Данные Excel · 1 сделка' : 'Синтетические данные'}</span>
+      <span className={s.demoTag}>{page === 'deal' ? 'Анализ одной сделки' : 'Синтетические данные'}</span>
     </header>
     {page === 'deal' ? <main className={s.main} id="dashboard-content">
       <Suspense fallback={<div className={s.loading} role="status">Загрузка расчёта…</div>}>

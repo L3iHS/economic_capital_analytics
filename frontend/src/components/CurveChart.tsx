@@ -17,6 +17,13 @@ export default function CurveChart({ curves, selectedId, dealRate }: {
       'base-plus-100': { color: theme.residual, dash: 'dash' },
       'base-minus-100': { color: theme.positive, dash: 'dash' },
       'flat-key-rate': { color: theme.secondary, dash: 'dot' },
+      'moex-base': { color: theme.total, dash: 'solid' },
+      'moex-parallel-up': { color: theme.negative, dash: 'solid' },
+      'moex-parallel-down': { color: theme.positive, dash: 'solid' },
+      'moex-short-up': { color: theme.negative, dash: 'dash' },
+      'moex-short-down': { color: theme.positive, dash: 'dash' },
+      'moex-steepener': { color: theme.secondary, dash: 'dot' },
+      'moex-flattener': { color: theme.residual, dash: 'solid' },
     };
     // Curves that differ only in the discounting method have the same points; draw them once.
     const seen = new Set<string>();
@@ -35,7 +42,7 @@ export default function CurveChart({ curves, selectedId, dealRate }: {
         type: 'scatter', mode: 'lines+markers', name: curve.name,
         x: curve.points.map((point) => point.tenor), y: curve.points.map((point) => point.zero_rate * 100),
         customdata: curve.points.map((point) => [point.bucket, point.factor.toFixed(4)]),
-        hovertemplate: `<b>${curve.name}</b><br>бакет %{customdata[0]}: %{y:.2f}%<br>DF %{customdata[1]}<extra></extra>`,
+        hovertemplate: `<b>${curve.name}</b><br>%{customdata[0]}: %{y:.2f}%<br>DF %{customdata[1]}<extra></extra>`,
         line: { color: style.color, dash: style.dash, width: selected ? 3 : 1.4 },
         marker: { size: selected ? 6 : 3, color: style.color },
         opacity: selected ? 1 : 0.55,

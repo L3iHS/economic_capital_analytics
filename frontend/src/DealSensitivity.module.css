@@ -1,3 +1,14 @@
+.selectionControls {
+  display: flex;
+  flex: 0 1 500px;
+  gap: 12px;
+}
+
+.selectionControls > label {
+  min-width: 0;
+  flex: 1;
+}
+
 .tallChart {
   height: clamp(330px, calc(100dvh - 420px), 440px);
 }
@@ -100,6 +111,7 @@
   color: var(--color-secondary);
   font-size: 11px;
   font-weight: 400;
+  white-space: normal;
 }
 
 .compareTable tbody th {
@@ -154,6 +166,13 @@
 }
 
 @media (max-width: 760px) {
+  .selectionControls {
+    flex: auto;
+    flex-wrap: wrap;
+  }
+  .selectionControls > label {
+    min-width: min(100%, 165px);
+  }
   .curveWorkspace {
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;

@@ -76,8 +76,7 @@ def standard_scenarios(record: dict, options: CalculationOptions) -> tuple[Scena
                  {"discriminator": "SIMPLE"}),
         Scenario("frequency-quarterly", "Периодичность", "Платежи раз в квартал", f"{period} → 3M",
                  "Остаток долга зафиксирован, а предыдущая квартальная дата — раньше даты расчёта, поэтому первый "
-                 "платёж уже содержит проценты за весь квартал. Дальше деньги приходят реже, крупными суммами; "
-                 "бакетная схема почти не видит сдвига дат внутри бакета.",
+                 "платёж уже содержит проценты за весь квартал. Дальше деньги приходят реже, крупными суммами.",
                  {"regular_payment_rule_period_cd": "3M"}),
         Scenario("day-count", "Конвенция дней", "ACT/365 → ACT/ACT ISDA",
                  f"{options.day_count_override or record.get('day_convention_cd')} → ACT/ACT ISDA",
@@ -187,7 +186,7 @@ def _scenario_explanation(scenario, base_flows, flows, deltas, curves, base_pv) 
     ordered = sorted(curves, key=lambda c: deltas[c.id]["total"])
     low, high = ordered[0], ordered[-1]
     if max(abs(deltas[c.id]["total"]) for c in curves) < 0.01:
-        lines.append("На всех дисконт-факторах ΔPV равно нулю: суммы и даты поступлений не изменились.")
+        lines.append("На всех кривых ΔPV округляется до нуля.")
         return lines
     lines.append(f"На других дисконт-факторах ΔPV от {fmt_money(deltas[low.id]['total'], True)} («{low.name}») "
                  f"до {fmt_money(deltas[high.id]['total'], True)} («{high.name}»).")
@@ -217,22 +216,14 @@ def _curve_explanation(curve, base_curve, base_pv, valuation, groups) -> list[st
     ]
 
 
-def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
-    """Build the sensitivity result from a read_reference()-style dictionary."""
+def _analyse_curves(
+    record: dict, options: CalculationOptions, curves: tuple[DiscountCurve, ...],
+) -> tuple[dict, Calculated]:
+    """Value the original and perturbed schedules on one common grid of curves."""
     with localcontext() as context:
         context.prec = 50
-        record, options = dict(reference["record"]), CalculationOptions(**reference["options"])
         report = as_date(record["report_dttm"])
-        factors = reference["discount_factors"]
-        buckets = tuple(b for b in STANDARD_BUCKETS if b.label in factors)
-        base = DiscountCurve("base", "Базовая (Excel)", buckets,
-                             tuple(D(factors[b.label]["base"]) for b in buckets),
-                             "Дисконт-факторы базового сценария, лист «1 сделка», строка 9.")
-        stress = DiscountCurve("stress", "Стресс (Excel)", buckets,
-                               tuple(D(factors[b.label]["stress"]) for b in buckets),
-                               "Дисконт-факторы стрессового сценария, строка 11: короткие ставки ниже, длинные выше базовых.")
-        curves = curve_set(base, stress, D(str(key_rate)) if key_rate is not None else None)
-
+        base = curves[0]
         base_calc = _calculate(record, options, curves, report)
         base_flows = _flows(base_calc, report)
         base_pv = {c.id: _money(base_calc.valuations[c.id].total) for c in curves}
@@ -260,9 +251,7 @@ def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
                 curve=c.id, pv=base_pv[c.id], delta=_money(base_calc.valuations[c.id].total) - base_pv[base.id],
                 groups=groups, explanation=_curve_explanation(c, base, base_pv[base.id], base_calc.valuations[c.id], groups)))
 
-        checks = _reference_checks(reference, base_calc, base, report)
         return dict(
-            source=dict(file=source, sheet="1 сделка"),
             deal=dict(
                 id=str(record.get("deal_id", "")), kind=str(record["discriminator"]).upper(),
                 principal=_money(D(str(record["current_principal_amt"]))),
@@ -273,18 +262,88 @@ def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
                 settle_maturity=options.settle_maturity, flows=base_flows, pv=base_pv,
                 warnings=list(base_calc.schedule.warnings)),
             curves=[_curve_payload(c) for c in curves],
-            scenarios=scenarios, curve_changes=curve_changes, checks=checks,
-            assumptions=[
-                "Меняется ровно один вход сделки; остальные равны значениям листа «1 сделка».",
-                "Кривые из Excel и их сдвиги дисконтируют платёж фактором его бакета, как в Excel: бакет — первый срок сетки, "
-                "конец которого не раньше даты платежа, а фактор относится к середине бакета.",
-                "Кривые «точный срок» и плоская ставка дисконтируют платёж на его собственный срок (ACT/365); "
-                "между сроками сетки непрерывная ставка интерполируется линейно, за пределами сетки — постоянна.",
-                "Базовый график повторяет правила Excel: проценты ACT/365, остаток после последнего платежа не доплачивается.",
-                "Сдвиг ±100 б.п. применяется к непрерывной ставке на сроке бакета: DF' = DF·exp(∓0,01·t). "
-                "Ставки кривых показаны как годовые эффективные: (1/DF)^(1/t) − 1.",
-                "PV — приведённая стоимость будущих платежей клиента. Фондирование, расходы, досрочные погашения и дефолты не учитываются.",
-            ])
+            scenarios=scenarios, curve_changes=curve_changes,
+        ), base_calc
+
+
+def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
+    """Build the original workbook-based sensitivity result and Excel checks."""
+    record, options = reference["record"], CalculationOptions(**reference["options"])
+    factors = reference["discount_factors"]
+    buckets = tuple(b for b in STANDARD_BUCKETS if b.label in factors)
+    base = DiscountCurve("base", "Базовая (Excel)", buckets,
+                         tuple(D(factors[b.label]["base"]) for b in buckets),
+                         "Дисконт-факторы базового сценария, лист «1 сделка», строка 9.")
+    stress = DiscountCurve("stress", "Стресс (Excel)", buckets,
+                           tuple(D(factors[b.label]["stress"]) for b in buckets),
+                           "Дисконт-факторы стрессового сценария, строка 11: короткие ставки ниже, длинные выше базовых.")
+    curves = curve_set(base, stress, D(str(key_rate)) if key_rate is not None else None)
+    result, base_calc = _analyse_curves(record, options, curves)
+    return dict(
+        source=dict(file=source, sheet="1 сделка"),
+        **result,
+        checks=_reference_checks(reference, base_calc, base, as_date(record["report_dttm"])),
+        assumptions=[
+            "Меняется ровно один вход сделки; остальные равны значениям листа «1 сделка».",
+            "Кривые из Excel и их сдвиги дисконтируют платёж фактором его бакета, как в Excel: бакет — первый срок сетки, "
+            "конец которого не раньше даты платежа, а фактор относится к середине бакета.",
+            "Кривые «точный срок» и плоская ставка дисконтируют платёж на его собственный срок (ACT/365); "
+            "между сроками сетки непрерывная ставка интерполируется линейно, за пределами сетки — постоянна.",
+            "Базовый график повторяет правила Excel: проценты ACT/365, остаток после последнего платежа не доплачивается.",
+            "Сдвиг ±100 б.п. применяется к непрерывной ставке на сроке бакета: DF' = DF·exp(∓0,01·t). "
+            "Ставки кривых показаны как годовые эффективные: (1/DF)^(1/t) − 1.",
+            "PV — приведённая стоимость будущих платежей клиента. Фондирование, расходы, досрочные погашения и дефолты не учитываются.",
+        ],
+    )
+
+
+def analyse_market(reference: dict, curves: tuple[DiscountCurve, ...], *, market: dict, source: str) -> dict:
+    """Revalue the same deal and its scenarios on a MOEX snapshot."""
+    record = reference["record"]
+    if (record.get("currency_id") or "RUB").upper() != "RUB":
+        raise ValueError("Кривые MOEX доступны для сделок в RUB.")
+    if as_date(record["report_dttm"]).isoformat() != market["curve_date"]:
+        raise ValueError("Дата снимка MOEX должна совпадать с датой оценки сделки.")
+
+    options = CalculationOptions(**reference["options"])
+    result, _ = _analyse_curves(record, options, curves)
+    base_id = curves[0].id
+    for scenario in result["scenarios"]:
+        base_delta = D(str(scenario["delta"][base_id]["total"]))
+        scenario["curve_interaction"] = {
+            curve_id: float(D(str(delta["total"])) - base_delta)
+            for curve_id, delta in scenario["delta"].items()
+        }
+
+    scenario_balanced = all(
+        abs(round(delta["total"] - delta["interest"] - delta["principal"], 2)) <= 0.01
+        for scenario in result["scenarios"] for delta in scenario["delta"].values()
+    )
+    curve_balanced = all(
+        abs(round(change["delta"] - sum(group["value"] for group in change["groups"]), 2)) <= 0.03
+        for change in result["curve_changes"]
+    )
+    return dict(
+        source=dict(file=source, sheet="1 сделка"),
+        market=market,
+        **result,
+        checks=[
+            dict(id="scenario-legs", label="Разложение ΔPV на тело и проценты",
+                 status="passed" if scenario_balanced else "warning",
+                 detail="Сумма вкладов тела и процентов сверяется с ΔPV каждого сценария. Допуск округления — 1 копейка."),
+            dict(id="curve-terms", label="Разложение ΔPV по срокам",
+                 status="passed" if curve_balanced else "warning",
+                 detail="Сумма вкладов групп сроков сверяется с ΔPV смены кривой. Допуск округления — 3 копейки."),
+        ],
+        assumptions=[
+            "В каждом сценарии меняется один вход сделки, а кривая остаётся фиксированной. "
+            "При сравнении кривых фиксируется исходный график платежей.",
+            "В узлах используются дисконт-факторы MOEX. Между узлами линейно интерполируется непрерывная ставка. "
+            "Каждый платёж дисконтируется на точный срок ACT/365, группировка по срокам используется в разложении.",
+            "За пределами узлов действует ближайшая непрерывная ставка. Платежи позже 30 календарных лет от даты оценки "
+            "превышают горизонт расчёта.",
+        ],
+    )
 
 
 def _reference_checks(reference, base_calc, base_curve, report) -> list[dict]:
