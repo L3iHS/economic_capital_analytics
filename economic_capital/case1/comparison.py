@@ -1,15 +1,21 @@
 """Roll a synthetic portfolio to a second report date and compare PV by deal."""
 import csv
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 import io
+from itertools import islice
+from typing import Callable
 
 from ..cashflows.dates import year_fraction
 from ..cashflows.models import ScheduleResult
-from ..valuation import DiscountCurve, present_value
+from ..valuation import DiscountCurve
 from .client import request_cashflows, schedules_from_response
-from .synthetic import INPUT_DATE_FORMAT, write_portfolio
+from .synthetic import INPUT_DATE_FORMAT, PortfolioOptions, write_portfolio
+
+VALUE_FIELDS = ("pv_before", "pv_remaining_before", "pv_remaining_after",
+                "pv_recalculated", "pv_after", "settled_cash")
+CurvePairs = dict[str, tuple[DiscountCurve, DiscountCurve]]
 
 
 @dataclass(frozen=True)
@@ -29,14 +35,64 @@ def compare_portfolio(
     curve = DiscountCurve.flat("comparison", "Flat comparison curve", discount_rate)
     output = io.StringIO(newline="")
     write_portfolio(output, count=count, seed=seed, report_date=before_date)
-    before = _calculate_snapshot(output.getvalue(), before_date, calculator_url)
+    before, after = _compare_snapshots(output.getvalue(), before_date, after_date, calculator_url)
+    totals = {curve.id: dict.fromkeys(VALUE_FIELDS, Decimal(0))}
+    deals = _deal_values(before, after, {curve.id: (curve, curve)}, totals, {})
+    report = _report(before_date, after_date, discount_rate, totals, len(after.schedules),
+                     len(before.schedules), before.response["cashflows_generated"],
+                     after.response["cashflows_generated"])
+    return before, after, {**report, "deals": deals}
+
+
+def compare_batches(
+    *, before_date: date, after_date: date, count: int, seed: int, discount_rate: Decimal,
+    calculator_url: str, batch_size: int,
+    save_batch: Callable[[int, Snapshot, Snapshot, list[dict]], None],
+    options: PortfolioOptions | None = None, curves: CurvePairs | None = None,
+) -> dict:
+    """Compare independent groups of deals and accumulate unrounded portfolio PV."""
+    if after_date <= before_date or batch_size < 1:
+        raise ValueError("Expected increasing report dates and a positive batch size")
+    market = curves is not None
+    if curves is None:
+        curve = DiscountCurve.flat("comparison", "Flat comparison curve", discount_rate)
+        curves = {curve.id: (curve, curve)}
+    output = io.StringIO(newline="")
+    write_portfolio(output, count=count, seed=seed, report_date=before_date, options=options)
+    output.seek(0)
+    header = next(output)
+    totals = {key: dict.fromkeys(VALUE_FIELDS, Decimal(0)) for key in curves}
+    factors = {}
+    matched = before_rows = after_rows = 0
+    for offset in range(0, count, batch_size):
+        portfolio_csv = header + "".join(islice(output, batch_size))
+        try:
+            before, after = _compare_snapshots(portfolio_csv, before_date, after_date, calculator_url)
+            deals = _deal_values(before, after, curves, totals, factors)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
+            end = min(offset + batch_size, count)
+            raise ValueError(f"Сделки {offset + 1}–{end}: {error}") from error
+        save_batch(offset, before, after, deals)
+        matched += len(after.schedules)
+        before_rows += before.response["cashflows_generated"]
+        after_rows += after.response["cashflows_generated"]
+    result = _report(before_date, after_date, None if market else discount_rate,
+                     totals, matched, count, before_rows, after_rows)
+    if options:
+        result["composition"] = options.composition(count)
+    return result
+
+
+def _compare_snapshots(portfolio_csv: str, before_date: date, after_date: date,
+                       calculator_url: str) -> tuple[Snapshot, Snapshot]:
+    before = _calculate_snapshot(portfolio_csv, before_date, calculator_url)
     after_csv = _roll_forward(before, after_date)
     after = _calculate_snapshot(after_csv, after_date, calculator_url)
-    return before, after, _compare_values(before, after, curve, discount_rate)
+    return before, after
 
 
 def _calculate_snapshot(portfolio_csv: str, report_date: date, calculator_url: str) -> Snapshot:
-    if len(portfolio_csv.splitlines()) == 1:
+    if not portfolio_csv.partition("\n")[2]:
         # Every deal has matured or paid off. The service requires a nonempty batch.
         return Snapshot(report_date, portfolio_csv, {
             "status": "empty_portfolio", "deals_loaded": 0, "cashflows_generated": 0,
@@ -83,51 +139,89 @@ def _roll_forward(before: Snapshot, report_date: date) -> str:
     return output.getvalue()
 
 
-def _compare_values(before: Snapshot, after: Snapshot, curve: DiscountCurve,
-                    discount_rate: Decimal) -> dict:
+def _payments_by_date(schedule: ScheduleResult | None) -> dict[date, Decimal]:
+    amounts = {}
+    if schedule:
+        for row in schedule.rows:
+            amounts[row.date] = amounts.get(row.date, Decimal(0)) + row.cashflow
+    return amounts
+
+
+def _discount(amounts: dict[date, Decimal], report: date, curve: DiscountCurve, factors: dict) -> Decimal:
+    value = Decimal(0)
+    for payment_date, amount in amounts.items():
+        key = (id(curve), report, payment_date)
+        if key not in factors:
+            factors[key] = curve.factor(report, payment_date)
+        value += amount * factors[key]
+    return value
+
+
+def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
+                 totals: dict[str, dict[str, Decimal]], factors: dict) -> list[dict]:
     deal_values = []
-    portfolio_values = dict.fromkeys(
-        ("pv_before", "pv_remaining_before", "pv_remaining_after", "pv_after", "settled_cash"), Decimal(0),
-    )
     for deal_id, initial in before.schedules.items():
         rolled = after.schedules.get(deal_id)
-        future = replace(initial, rows=tuple(row for row in initial.rows if row.date > after.report_date))
-        values = {
-            "pv_before": present_value(initial, before.report_date, curve).total,
-            "pv_remaining_before": present_value(future, before.report_date, curve).total,
-            "pv_remaining_after": present_value(future, after.report_date, curve).total,
-            "pv_after": present_value(rolled, after.report_date, curve).total if rolled else Decimal(0),
-            "settled_cash": sum((row.cashflow for row in initial.rows if row.date <= after.report_date),
-                                Decimal(0)),
-        }
-        for key, value in values.items():
-            portfolio_values[key] += value
+        initial_amounts = _payments_by_date(initial)
+        rolled_amounts = _payments_by_date(rolled)
+        future = {day: amount for day, amount in initial_amounts.items() if day > after.report_date}
+        settled = sum((amount for day, amount in initial_amounts.items() if day <= after.report_date), Decimal(0))
+        changes = {}
+        with localcontext() as context:
+            context.prec = 50
+            for scenario, (old, new) in curves.items():
+                recalculated = _discount(rolled_amounts, after.report_date, old, factors)
+                values = {
+                    "pv_before": _discount(initial_amounts, before.report_date, old, factors),
+                    "pv_remaining_before": _discount(future, before.report_date, old, factors),
+                    "pv_remaining_after": _discount(future, after.report_date, old, factors),
+                    "pv_recalculated": recalculated,
+                    "pv_after": recalculated if old is new else _discount(rolled_amounts, after.report_date, new, factors),
+                    "settled_cash": settled,
+                }
+                for key, value in values.items():
+                    totals[scenario][key] += value
+                changes[scenario] = _format_change(values)
         deal_values.append({
             "deal_id": deal_id,
             "principal_before": _money(initial.opening_principal),
             "principal_after": _money(rolled.opening_principal if rolled else Decimal(0)),
-            **_format_change(values),
+            **next(iter(changes.values())),
+            **({"scenarios": changes} if len(curves) > 1 else {}),
         })
 
+    return deal_values
+
+
+def _report(before_date: date, after_date: date, discount_rate: Decimal | None,
+            totals: dict[str, dict[str, Decimal]],
+            matched: int, count: int, before_rows: int, after_rows: int) -> dict:
+    changes = {key: _format_change(values) for key, values in totals.items()}
+    baseline = next(iter(changes.values()))
+    if len(changes) > 1:
+        for change in changes.values():
+            for moment in ("before", "after"):
+                key = f"pv_{moment}"
+                change[f"stress_delta_{moment}"] = str(Decimal(change[key]) - Decimal(baseline[key]))
     return {
-        "report_date_before": before.report_date.isoformat(),
-        "report_date_after": after.report_date.isoformat(),
+        "report_date_before": before_date.isoformat(),
+        "report_date_after": after_date.isoformat(),
         "currency": "RUB",
-        "annual_discount_rate": str(discount_rate),
-        "matched_deals": len(after.schedules),
-        "closed_deals": len(before.schedules) - len(after.schedules),
-        "cashflow_rows_before": before.response["cashflows_generated"],
-        "cashflow_rows_after": after.response["cashflows_generated"],
-        "portfolio": _format_change(portfolio_values),
-        "deals": deal_values,
+        "annual_discount_rate": str(discount_rate) if discount_rate is not None else None,
+        "matched_deals": matched,
+        "closed_deals": count - matched,
+        "cashflow_rows_before": before_rows,
+        "cashflow_rows_after": after_rows,
+        "portfolio": baseline,
+        **({"scenarios": changes} if len(changes) > 1 else {}),
     }
 
 
 def _format_change(values: dict[str, Decimal]) -> dict[str, str]:
     # Differences between the displayed PV levels balance to the cent.
-    before, remaining_before, remaining_after, after = (
+    before, remaining_before, remaining_after, recalculated, after = (
         Decimal(_money(values[key]))
-        for key in ("pv_before", "pv_remaining_before", "pv_remaining_after", "pv_after")
+        for key in ("pv_before", "pv_remaining_before", "pv_remaining_after", "pv_recalculated", "pv_after")
     )
     return {
         "pv_before": str(before),
@@ -136,7 +230,8 @@ def _format_change(values: dict[str, Decimal]) -> dict[str, str]:
         "settled_cash": _money(values["settled_cash"]),
         "settled_payments_effect": str(remaining_before - before),
         "time_effect": str(remaining_after - remaining_before),
-        "recalculation_effect": str(after - remaining_after),
+        "recalculation_effect": str(recalculated - remaining_after),
+        "curve_effect": str(after - recalculated),
     }
 
 

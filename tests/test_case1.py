@@ -9,9 +9,10 @@ import unittest
 from unittest.mock import patch
 
 from economic_capital.case1.client import request_cashflows, schedules_from_response
-from economic_capital.case1.comparison import compare_portfolio
-from economic_capital.case1.synthetic import write_portfolio
+from economic_capital.case1.comparison import compare_batches, compare_portfolio
+from economic_capital.case1.synthetic import PortfolioOptions, write_portfolio
 from economic_capital.valuation import DiscountCurve, present_value
+from economic_capital.valuation.market_curves import SCENARIOS
 
 
 class Case1Tests(unittest.TestCase):
@@ -30,6 +31,26 @@ class Case1Tests(unittest.TestCase):
         self.assertTrue(all(row["currency_id"] == "RUB" and row["rate_type_cd"] == "FIXED" for row in deals))
         self.assertLess(Decimal(deals[-1]["current_principal_amt"]), 0)
         self.assertEqual(deals[-1]["regular_payment_rule_period_cd"], "")
+
+    def test_configured_portfolio_has_preview_mix_and_compatible_terms(self):
+        options = PortfolioOptions(shares=(20, 10, 40, 30), term_months=(4, 7),
+                                   periods=(3,), principal=(200_000, 200_000), rate_bps=(725, 725))
+        output = io.StringIO()
+        args = dict(count=7, seed=42, report_date=date(2024, 2, 29), options=options)
+        write_portfolio(output, **args)
+        repeated = io.StringIO()
+        write_portfolio(repeated, **args)
+        self.assertEqual(output.getvalue(), repeated.getvalue())
+        deals = list(csv.DictReader(io.StringIO(output.getvalue()), delimiter=";"))
+        kinds = [row["discriminator"] if int(row["current_principal_amt"]) > 0 else "DEPOSIT"
+                 for row in deals]
+        self.assertEqual({kind: kinds.count(kind) for kind in options.composition(7)}, options.composition(7))
+        self.assertEqual({row["interest_payment_rule_period_cd"] for row in deals}, {"3M"})
+        self.assertEqual({row["maturity_dttm"] for row in deals}, {"29.08.2024"})
+        self.assertEqual({row["interest_rate"] for row in deals}, {"0.0725"})
+        self.assertEqual({abs(int(row["current_principal_amt"])) for row in deals}, {200_000})
+        with self.assertRaisesRegex(ValueError, "платёжных периодов"):
+            PortfolioOptions(term_months=(1, 2), periods=(3,))
 
     @patch("economic_capital.case1.client.urlopen")
     def test_upload_uses_calculate_multipart_contract(self, urlopen):
@@ -123,6 +144,60 @@ class Case1Tests(unittest.TestCase):
         self.assertEqual(report["portfolio"]["settled_cash"], "11000.00")
         self.assertEqual(report["portfolio"]["settled_payments_effect"], "-11000.00")
         self.assertEqual(report["portfolio"]["recalculation_effect"], "0.00")
+
+    @patch("economic_capital.case1.comparison.request_cashflows")
+    def test_batch_comparison_preserves_portfolio_and_deal_values(self, request_cashflows):
+        sent = []
+
+        def calculate(portfolio_csv, _url):
+            deals = list(csv.DictReader(io.StringIO(portfolio_csv), delimiter=";"))
+            sent.append([row["deal_id"] for row in deals])
+            flows = [
+                {
+                    "deal_id": int(row["deal_id"]), "discriminator": row["discriminator"],
+                    "currency_cd": row["currency_id"], "payment_type": "close_payment",
+                    "report_dttm": datetime.strptime(row["report_dttm"], "%d.%m.%Y").date().isoformat(),
+                    "payment_dttm": datetime.strptime(row["maturity_dttm"], "%d.%m.%Y").date().isoformat(),
+                    "principal_amt": row["current_principal_amt"], "interest_amt": "0.017",
+                    "sub_interest_amt": 0, "remaining_balance": 0,
+                }
+                for row in deals
+            ]
+            return {"status": "success", "deals_loaded": len(deals), "cashflows_generated": len(flows),
+                    "errors": 0, "row_errors": 0, "cashflows": flows}
+
+        request_cashflows.side_effect = calculate
+        options = dict(before_date=date(2026, 8, 31), after_date=date(2026, 9, 30),
+                       count=5, seed=42, discount_rate=Decimal("0.10"), calculator_url="http://calculator")
+        initial, rolled, full = compare_portfolio(**options)
+        sent.clear()
+        saved = []
+        summary = compare_batches(
+            **options, batch_size=2,
+            save_batch=lambda offset, _before, _after, deals: saved.append((offset, deals)),
+        )
+
+        self.assertEqual(sent, [["1", "2"], ["1", "2"], ["3", "4"], ["3", "4"], ["5"], ["5"]])
+        self.assertEqual([offset for offset, _ in saved], [0, 2, 4])
+        self.assertEqual([deal for _, deals in saved for deal in deals], full.pop("deals"))
+        self.assertEqual(summary, full)
+        sent.clear()
+        curves = {
+            key: (DiscountCurve.flat(key, label, Decimal("0.07") + Decimal(index) / 100),
+                  DiscountCurve.flat(key, label, Decimal("0.10") + Decimal(index) / 100))
+            for index, (key, label, _) in enumerate(SCENARIOS.values())
+        }
+        market = compare_batches(**options, curves=curves, batch_size=2, save_batch=lambda *_: None)
+        self.assertEqual(len(sent), 6)
+        self.assertEqual(market["scenarios"].keys(), curves.keys())
+        for key, (old, new) in curves.items():
+            item = market["scenarios"][key]
+            for snapshot, curve, field in ((initial, old, "pv_before"), (rolled, new, "pv_after")):
+                pv = sum(present_value(deal, snapshot.report_date, curve).total for deal in snapshot.schedules.values())
+                self.assertEqual(Decimal(item[field]), round(pv, 2))
+            effects = ("settled_payments_effect", "time_effect", "recalculation_effect", "curve_effect")
+            self.assertEqual(sum(Decimal(item[field]) for field in effects), Decimal(item["delta_pv"]))
+            self.assertNotEqual(Decimal(item["curve_effect"]), 0)
 
     @staticmethod
     def deposit_response():

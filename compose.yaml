@@ -1,0 +1,80 @@
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: dashboard
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:80"
+    depends_on:
+      analytics:
+        condition: service_healthy
+
+  analytics:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: analytics
+    environment:
+      CASE1_CALCULATOR_URL: ${CASE1_CALCULATOR_URL:-http://calculator:8082}
+      CASE1_BATCH_SIZE: ${CASE1_BATCH_SIZE:-500}
+      CASE1_RUNS_DIR: /data
+      ECON_CAP_CURVE_API_URL: ${ECON_CAP_CURVE_API_URL:-http://curves:8000}
+    volumes:
+      - case1_runs:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/api/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  calculator:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.team1
+      additional_contexts:
+        team1: "https://github.com/PanfilovaLisa/Economy_Calculator_Analytics.git#fedb0f4082b4e6bc078938a892ec50a8e33a00dc:backend"
+    environment:
+      DSN: unused
+    tmpfs:
+      - /srv/history:size=256m
+
+  curves:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.team2
+      additional_contexts:
+        team2: "${TEAM2_DIR:-../yield-curves-project}"
+    init: true
+    environment:
+      POSTGRES_PASSWORD: "${CURVES_DB_PASSWORD:-local-curves-password}"
+      ETL_SCHEDULER_ENABLED: "false"
+    volumes:
+      - curves_downloads:/srv/curves/src/etl/downloads
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/openapi.json', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: yield_curves
+      POSTGRES_USER: yield_curves
+      POSTGRES_PASSWORD: "${CURVES_DB_PASSWORD:-local-curves-password}"
+    volumes:
+      - curves_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "yield_curves", "-d", "yield_curves"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  case1_runs:
+  curves_db:
+  curves_downloads:
