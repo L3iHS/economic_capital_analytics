@@ -7,7 +7,8 @@ import s from './App.module.css';
 
 const WaterfallChart = lazy(() => import('./components/WaterfallChart'));
 const DealSensitivityPage = lazy(() => import('./DealSensitivity'));
-type Page = 'overview' | 'interactions' | 'checks' | 'deal';
+const SyntheticPortfolio = lazy(() => import('./SyntheticPortfolio'));
+type Page = 'overview' | 'interactions' | 'checks' | 'deal' | 'portfolio';
 type Resource =
   | { status: 'loading' }
   | { status: 'ready'; result: AnalysisResult }
@@ -18,6 +19,7 @@ const pages: { id: Page; label: string; title: string }[] = [
   { id: 'interactions', label: 'Взаимодействия', title: 'Взаимодействия факторов' },
   { id: 'checks', label: 'Проверки', title: 'Проверки результата' },
   { id: 'deal', label: 'Сделка: факторы', title: 'Чувствительность PV сделки' },
+  { id: 'portfolio', label: 'Синтетический портфель', title: 'Синтетический портфель' },
 ];
 
 function pageFromHash(): Page {
@@ -249,9 +251,9 @@ export default function App() {
       </nav>
       <span className={s.demoTag}>{page === 'deal' ? 'Анализ одной сделки' : 'Синтетические данные'}</span>
     </header>
-    {page === 'deal' ? <main className={s.main} id="dashboard-content">
+    {page === 'deal' || page === 'portfolio' ? <main className={s.main} id="dashboard-content">
       <Suspense fallback={<div className={s.loading} role="status">Загрузка расчёта…</div>}>
-        <DealSensitivityPage />
+        {page === 'deal' ? <DealSensitivityPage /> : <SyntheticPortfolio />}
       </Suspense>
     </main> : <main className={s.main} id="dashboard-content" aria-busy={resource.status === 'loading'}>
       <div className={s.titleRow}>

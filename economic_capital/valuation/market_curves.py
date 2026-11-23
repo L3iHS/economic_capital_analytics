@@ -99,8 +99,12 @@ def _parse_snapshot(history: dict, requested: date) -> MarketSnapshot:
     })
 
 
-def load_market_snapshot(base_url: str, requested: date, *, timeout: float) -> MarketSnapshot:
-    query = urlencode({"date": requested.isoformat()})
+def load_market_snapshot(base_url: str, requested: date, *, timeout: float,
+                         scenario_version: str | None = None) -> MarketSnapshot:
+    params = {"date": requested.isoformat()}
+    if scenario_version is not None:
+        params["scenario_version"] = scenario_version
+    query = urlencode(params)
     url = f"{base_url.rstrip('/')}/curves/processed?{query}"
     try:
         with urlopen(url, timeout=timeout) as response:
@@ -111,6 +115,8 @@ def load_market_snapshot(base_url: str, requested: date, *, timeout: float) -> M
             raise MarketDataError("Сервис кривых не дождался завершения загрузки.", 504) from error
         if error.code == 503:
             raise MarketDataError("База данных сервиса кривых недоступна.", 503) from error
+        if error.code in (404, 422) and scenario_version:
+            raise MarketDataError(f"Сервис кривых не может загрузить калибровку {scenario_version} на {requested}.") from error
         raise MarketDataError(f"Сервис кривых вернул ошибку HTTP {error.code}.") from error
     except (TimeoutError, URLError) as error:
         if isinstance(error, TimeoutError) or isinstance(error.reason, TimeoutError):
@@ -122,6 +128,9 @@ def load_market_snapshot(base_url: str, requested: date, *, timeout: float) -> M
         raise MarketDataError("Сервис кривых вернул некорректный JSON.") from error
 
     try:
-        return _parse_snapshot(history, requested)
+        snapshot = _parse_snapshot(history, requested)
+        if scenario_version and snapshot.source["scenario_version"] != scenario_version:
+            raise ValueError("Unexpected stress calibration version")
+        return snapshot
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise MarketDataError("Ответ сервиса кривых не соответствует контракту.") from error

@@ -1,0 +1,137 @@
+.layout {
+  display: grid;
+  gap: 24px;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(14px, 2.5vw, 28px);
+  border: 1px solid var(--color-rule);
+}
+
+.fields {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fieldsRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+
+.fieldsRow label, .progress {
+  display: grid;
+  gap: 5px;
+}
+
+.fieldsRow input, .fieldsRow select {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  background: var(--color-navigation);
+  border: 1px solid var(--color-rule);
+  border-radius: 3px;
+}
+
+.fields summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.fields details .fieldsRow {
+  margin-top: 12px;
+}
+
+.submit {
+  padding: 8px 16px;
+  color: var(--color-background);
+  background: var(--color-total);
+  border: 1px solid var(--color-total);
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+.submit:disabled {
+  opacity: .6;
+}
+
+.progress progress {
+  width: min(100%, 360px);
+  accent-color: var(--color-positive);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.actions span, .subtle {
+  color: var(--color-secondary);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px 24px;
+  margin: 18px 0;
+}
+
+.metrics dt {
+  color: var(--color-secondary);
+}
+
+.metrics dd {
+  margin: 0;
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.effectTitle {
+  margin-bottom: 0;
+  font-size: 1rem;
+}
+
+.chart {
+  height: 165px;
+}
+
+.tableScroll {
+  overflow: auto;
+  max-height: 28rem;
+  margin: 12px 0;
+}
+
+.tableScroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableScroll caption {
+  text-align: left;
+}
+
+.tableScroll th, .tableScroll td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tableScroll th:first-child {
+  text-align: left;
+}
+
+.dealLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
