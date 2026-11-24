@@ -80,7 +80,7 @@ class RunStore:
         return {"summary": json.loads(row["summary"]), "payments": json.loads(row["payments"])}
 
     def calculate(self, run_id: str, *, valuation: str = "flat", curve_url: str = "",
-                  curve_timeout: float = 390, **options) -> None:
+                  curve_timeout: float = 390, curve_source: dict | None = None, **options) -> None:
         try:
             directory = self.directory / run_id
             directory.mkdir()
@@ -109,6 +109,8 @@ class RunStore:
             with self.connect() as db:
                 if metadata:
                     summary["market"] = metadata
+                if curve_source:
+                    summary["curve_source"] = curve_source
                 db.execute("UPDATE runs SET status = 'completed', summary = ?, phase = NULL WHERE id = ?",
                            (json.dumps(summary), run_id))
         except Exception as error:

@@ -300,9 +300,8 @@ def _analyse_curves(
         ), base_calc
 
 
-def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
-    """Build the original workbook-based sensitivity result and Excel checks."""
-    record, options = reference["record"], CalculationOptions(**reference["options"])
+def reference_curves(reference: dict) -> tuple[DiscountCurve, DiscountCurve]:
+    """Return the workbook's base and stress curves in baseline-first order."""
     factors = reference["discount_factors"]
     buckets = tuple(b for b in STANDARD_BUCKETS if b.label in factors)
     base = DiscountCurve("base", "Базовая (Excel)", buckets,
@@ -311,6 +310,13 @@ def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
     stress = DiscountCurve("stress", "Стресс (Excel)", buckets,
                            tuple(D(factors[b.label]["stress"]) for b in buckets),
                            "Дисконт-факторы стрессового сценария, строка 11: короткие ставки ниже, длинные выше базовых.")
+    return base, stress
+
+
+def analyse(reference: dict, *, key_rate=None, source: str = "") -> dict:
+    """Build the original workbook-based sensitivity result and Excel checks."""
+    record, options = reference["record"], CalculationOptions(**reference["options"])
+    base, stress = reference_curves(reference)
     curves = curve_set(base, stress, D(str(key_rate)) if key_rate is not None else None)
     result, base_calc = _analyse_curves(record, options, curves)
     checks = _reference_checks(reference, base_calc, base, as_date(record["report_dttm"]))

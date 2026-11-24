@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { creditPortfolio, requestCase1, runPath } from './data/case1';
-import type { Change, DealDetails, DealPage, Parameters, PortfolioOptions, Run, Schedule } from './data/case1';
+import type { Change, DealDetails, DealPage, DnpvAttribution, DnpvChange, Parameters, PortfolioOptions, ReportDates, Run, Schedule } from './data/case1';
 import { formatDate, formatRub, formatSignedRub } from './domain/sensitivity';
 import PortfolioSettings, { CompositionLine } from './PortfolioSettings';
 import s from './App.module.css';
@@ -9,6 +9,7 @@ import p from './SyntheticPortfolio.module.css';
 
 const DeltaBarChart = lazy(() => import('./components/DeltaBarChart'));
 const runKey = 'case1-portfolio-run';
+const runQuery = 'portfolio_run';
 const pageSize = 50;
 const rub = (value: string) => `${formatRub(Number(value))} ₽`;
 const signedRub = (value: string) => `${formatSignedRub(Number(value))} ₽`;
@@ -18,6 +19,14 @@ const effects = [
   ['recalculation_effect', 'Пересчёт графика'],
   ['curve_effect', 'Изменение кривой'],
 ] as const;
+const dnpvFactorLabels = {
+  settled_payments: 'Прошедшие платежи',
+  time: 'Течение времени',
+  cashflows: 'График платежей',
+  curves: 'Изменение кривых',
+  entries: 'Новые сделки',
+  exits: 'Выбывшие сделки',
+} satisfies Record<keyof DnpvAttribution['factors'], string>;
 
 const availableEffects = (change: Change, market: boolean) =>
   effects.filter(([key]) => key !== 'curve_effect' || (market && change[key] !== undefined));
@@ -33,8 +42,56 @@ function Effects({ change, market }: { change: Change; market: boolean }) {
   </dl>;
 }
 
+function DnpvMetrics({ change, parameters }: { change: DnpvChange; parameters: ReportDates }) {
+  return <dl className={p.metrics}>
+    <div><dt>dNPV на {formatDate(parameters.before_date)}</dt><dd>{signedRub(change.before)}</dd></div>
+    <div><dt>dNPV на {formatDate(parameters.after_date)}</dt><dd>{signedRub(change.after)}</dd></div>
+    <div><dt>ΔdNPV</dt><dd>{signedRub(change.delta)}</dd></div>
+  </dl>;
+}
+
+function DnpvBreakdown({ change, options, selected, parameters, onSelect }: {
+  change: DnpvAttribution; options: [string, string][]; selected: string; parameters: ReportDates;
+  onSelect: (scenario: string) => void;
+}) {
+  const interactions = [...change.interactions].sort((a, b) =>
+    Math.abs(Number(b.contribution)) - Math.abs(Number(a.contribution)));
+  return <section className={p.panel} aria-label="Изменение dNPV">
+    <h2 className={s.sectionTitle}>Изменение dNPV</h2>
+    <div className={p.fieldsRow}>
+      <label>Стресс для ΔdNPV<select value={selected} onChange={(event) => onSelect(event.target.value)}>
+        {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+      </select></label>
+    </div>
+    <DnpvMetrics change={change} parameters={parameters} />
+    <p className={p.subtle}>На каждой дате dNPV — разница между PV стресса и PV базы.</p>
+    <div className={p.breakdown}>
+      <div>
+        <h3 className={p.effectTitle}>Основные вклады</h3>
+        <dl className={p.contributions}>
+          {Object.entries(dnpvFactorLabels).map(([key, label]) => <div key={key}>
+            <dt>{label}</dt><dd>{signedRub(change.factors[key as keyof typeof dnpvFactorLabels])}</dd>
+          </div>)}
+        </dl>
+      </div>
+      {interactions.length > 0 && <div>
+        <h3 className={p.effectTitle}>Взаимодействия по величине вклада</h3>
+        <dl className={p.contributions}>
+          {interactions.map(({ factors, contribution }) => <div key={factors.join('+')}>
+            <dt>{factors.map((factor) => dnpvFactorLabels[factor]).join(' + ')}</dt>
+            <dd>{signedRub(contribution)}</dd>
+          </div>)}
+        </dl>
+      </div>}
+    </div>
+    {Number(change.rounding_adjustment) !== 0 && <p className={p.subtle}>
+      Поправка на округление {signedRub(change.rounding_adjustment)}
+    </p>}
+  </section>;
+}
+
 function PaymentTable({ schedule, date }: { schedule: Schedule | null; date: string }) {
-  if (!schedule) return <p>На {formatDate(date)} сделка закрыта.</p>;
+  if (!schedule) return <p>На {formatDate(date)} сделки нет в портфеле.</p>;
   return <div className={p.tableScroll} role="region" aria-label={`Платежи на ${formatDate(date)}`} tabIndex={0}>
     <table>
       <caption>График на {formatDate(date)}</caption>
@@ -51,7 +108,9 @@ function PaymentTable({ schedule, date }: { schedule: Schedule | null; date: str
   </div>;
 }
 
-function DealSchedule({ run, id, scenario, onClose }: { run: Run; id: string; scenario: string; onClose: () => void }) {
+function DealSchedule({ run, id, scenario, stress, onClose }: {
+  run: Run; id: string; scenario: string; stress?: string; onClose: () => void;
+}) {
   const heading = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [details, setDetails] = useState<DealDetails>();
@@ -66,6 +125,7 @@ function DealSchedule({ run, id, scenario, onClose }: { run: Run; id: string; sc
       .catch((error: unknown) => { if (!controller.signal.aborted) setError(message(error)); });
     return () => controller.abort();
   }, [run.id, id]);
+  const dnpv = stress && details?.summary.dnpv?.[stress];
 
   return <section className={p.panel} aria-labelledby={heading}>
     <div className={p.actions}>
@@ -73,15 +133,17 @@ function DealSchedule({ run, id, scenario, onClose }: { run: Run; id: string; sc
       <button className={s.retryButton} type="button" onClick={onClose}>Закрыть график</button>
     </div>
     {error ? <p role="alert">{error}</p> : details ? <>
-      <Effects change={details.summary.scenarios?.[scenario] ?? details.summary} market={Boolean(run.summary?.market)} />
+      <Effects change={details.summary.scenarios?.[scenario] ?? details.summary}
+        market={Boolean(run.summary?.market || run.summary?.curve_source)} />
+      {dnpv && <DnpvMetrics change={dnpv} parameters={run.parameters} />}
       <PaymentTable schedule={details.payments.before} date={run.parameters.before_date} />
       <PaymentTable schedule={details.payments.after} date={run.parameters.after_date} />
     </> : <p role="status">Загрузка графика…</p>}
   </section>;
 }
 
-function Deals({ run, scenario, offset, setOffset }: {
-  run: Run; scenario: string; offset: number; setOffset: (value: number) => void;
+function Deals({ run, scenario, stress, offset, setOffset }: {
+  run: Run; scenario: string; stress?: string; offset: number; setOffset: (value: number) => void;
 }) {
   const [page, setPage] = useState<DealPage>();
   const [error, setError] = useState('');
@@ -109,10 +171,12 @@ function Deals({ run, scenario, offset, setOffset }: {
           <table>
             <thead><tr>
               <th scope="col">Сделка</th><th scope="col">PV до</th><th scope="col">PV после</th>
-              <th scope="col">ΔPV</th><th scope="col">Остаток после</th>
+              <th scope="col">ΔPV</th>{stress && <th scope="col">ΔdNPV</th>}
+              <th scope="col">Остаток после</th>
             </tr></thead>
             <tbody>{page.items.map((deal) => {
               const change = deal.scenarios?.[scenario] ?? deal;
+              const dnpv = stress && deal.dnpv?.[stress];
               return <tr key={deal.deal_id}>
               <th scope="row"><button className={p.dealLink} type="button" aria-expanded={selected === deal.deal_id}
                 onClick={(event) => {
@@ -122,7 +186,8 @@ function Deals({ run, scenario, offset, setOffset }: {
                 №{deal.deal_id}<span className={s.srOnly}> · график платежей</span>
               </button></th>
               <td>{rub(change.pv_before)}</td><td>{rub(change.pv_after)}</td>
-              <td>{signedRub(change.delta_pv)}</td><td>{rub(deal.principal_after)}</td>
+              <td>{signedRub(change.delta_pv)}</td>{stress && <td>{dnpv ? signedRub(dnpv.delta) : '—'}</td>}
+              <td>{rub(deal.principal_after)}</td>
             </tr>;
             })}</tbody>
           </table>
@@ -137,7 +202,7 @@ function Deals({ run, scenario, offset, setOffset }: {
         </div>
       </>}
     </section>
-    {selected && <DealSchedule key={selected} run={run} id={selected} scenario={scenario} onClose={() => {
+    {selected && <DealSchedule key={selected} run={run} id={selected} scenario={scenario} stress={stress} onClose={() => {
       setSelected(undefined);
       opener.current?.focus();
     }} />}
@@ -145,24 +210,31 @@ function Deals({ run, scenario, offset, setOffset }: {
 }
 
 function Result({ run }: { run: Run }) {
-  const [offset, setOffset] = useState(0);
-  const [scenario, setScenario] = useState('moex-base');
   const summary = run.summary!;
-  const change = summary.scenarios?.[scenario] ?? summary.portfolio;
   const market = summary.market;
-  const bars = availableEffects(change, Boolean(market)).map(([key, label]) =>
+  const reference = summary.curve_source;
+  const curves = Object.entries(market?.scenarios ?? reference?.scenarios ?? {});
+  const [offset, setOffset] = useState(0);
+  const [scenario, setScenario] = useState(curves[0]?.[0] ?? '');
+  const change = summary.scenarios?.[scenario] ?? summary.portfolio;
+  const stressOptions = curves.filter(([key]) => summary.dnpv?.[key]);
+  const stress = stressOptions.find(([key]) => key === scenario)?.[0] ?? stressOptions[0]?.[0];
+  const dnpv = stress && summary.dnpv?.[stress];
+  const bars = availableEffects(change, curves.length > 0).map(([key, label]) =>
     ({ key, label, value: Number(change[key]) }));
+  const input = run.parameters.input === 'uploaded' ? 'Загруженные срезы' : `Команда 1 · seed ${run.parameters.seed}`;
+  const curveSource = market ? 'кривые команды 2' : reference ? 'контрольные кривые Excel'
+    : run.parameters.input !== 'uploaded' ? `${Number(run.parameters.discount_rate) * 100}% годовых` : '';
 
   return <>
     <section className={p.panel} aria-label="Оценка портфеля">
       <div className={p.actions}>
         <h2 className={s.sectionTitle}>Оценка портфеля</h2>
-        <span>Команда 1 · seed {run.parameters.seed}{market ? ' · кривые команды 2'
-          : ` · ${Number(run.parameters.discount_rate) * 100}% годовых`}</span>
+        <span>{input}{curveSource && ` · ${curveSource}`}</span>
       </div>
-      {market && <div className={p.fieldsRow}>
+      {curves.length > 0 && <div className={p.fieldsRow}>
         <label>Кривая для сравнения<select value={scenario} onChange={(event) => setScenario(event.target.value)}>
-          {Object.entries(market.scenarios).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          {curves.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select></label>
       </div>}
       <dl className={p.metrics}>
@@ -170,49 +242,65 @@ function Result({ run }: { run: Run }) {
         <div><dt>PV на {formatDate(run.parameters.after_date)}</dt><dd>{rub(change.pv_after)}</dd></div>
         <div><dt>ΔPV</dt><dd>{signedRub(change.delta_pv)}</dd></div>
       </dl>
-      <p className={p.subtle}>Активны на вторую дату — {summary.matched_deals}. Закрыты — {summary.closed_deals}.</p>
+      <p className={p.subtle}>{summary.exited_deals === undefined
+        ? <>Активны на вторую дату — {summary.matched_deals}. Закрыты — {summary.closed_deals}.</>
+        : <>На обе даты — {summary.matched_deals}. Новые — {summary.entered_deals}. Выбывшие — {summary.exited_deals}.</>}
+      </p>
       {summary.composition && <CompositionLine counts={summary.composition} />}
       <h3 className={p.effectTitle}>Вклады в изменение PV</h3>
-      <Effects change={change} market={Boolean(market)} />
+      <Effects change={change} market={curves.length > 0} />
       <div className={p.chart}>
         <Suspense><DeltaBarChart items={bars} selectedKey={null} label="Вклады в изменение PV" /></Suspense>
       </div>
     </section>
-    {market && <section className={p.panel} aria-label="Стресс-сценарии">
+    {stress && dnpv && <DnpvBreakdown change={dnpv} options={stressOptions} selected={stress}
+      parameters={run.parameters} onSelect={setScenario} />}
+    {curves.length > 0 && <section className={p.panel} aria-label="Стресс-сценарии">
       <h2 className={s.sectionTitle}>Базовая и стрессовые кривые</h2>
-      <p className={p.subtle}>
+      {market && <p className={p.subtle}>
         Котировки MOEX {formatDate(market.source_before.curve_date)} {market.source_before.quote_time}
         {' и '}{formatDate(market.source_after.curve_date)} {market.source_after.quote_time}
         {' · версия сценариев '}{market.scenario_version}
-      </p>
+      </p>}
+      {reference && <p className={p.subtle}>Контрольный расчёт {formatDate(reference.reference_date)} · {reference.file}</p>}
       <div className={p.tableScroll} role="region" aria-label="Сравнение стрессов" tabIndex={0}>
         <table>
           <thead><tr><th scope="col">Кривая</th><th scope="col">PV до</th><th scope="col">К базе до</th>
-            <th scope="col">PV после</th><th scope="col">К базе после</th></tr></thead>
-          <tbody>{Object.entries(market.scenarios).map(([key, name]) => {
+            <th scope="col">PV после</th><th scope="col">К базе после</th>
+            {stress && <th scope="col">ΔdNPV</th>}</tr></thead>
+          <tbody>{curves.map(([key, name]) => {
             const item = summary.scenarios?.[key];
+            const stressChange = summary.dnpv?.[key];
             return item && <tr key={key}>
               <th scope="row"><button type="button" className={p.dealLink} aria-pressed={scenario === key}
                 onClick={() => setScenario(key)}>{name}</button></th>
-              <td>{rub(item.pv_before)}</td><td>{signedRub(item.stress_delta_before ?? '0')}</td>
-              <td>{rub(item.pv_after)}</td><td>{signedRub(item.stress_delta_after ?? '0')}</td>
+              <td>{rub(item.pv_before)}</td>
+              <td>{item.stress_delta_before !== undefined ? signedRub(item.stress_delta_before) : '—'}</td>
+              <td>{rub(item.pv_after)}</td>
+              <td>{item.stress_delta_after !== undefined ? signedRub(item.stress_delta_after) : '—'}</td>
+              {stress && <td>{stressChange ? signedRub(stressChange.delta) : '—'}</td>}
             </tr>;
           })}</tbody>
         </table>
       </div>
     </section>}
-    <Deals key={offset} run={run} scenario={scenario} offset={offset} setOffset={setOffset} />
+    <Deals key={offset} run={run} scenario={scenario} stress={stress} offset={offset} setOffset={setOffset} />
   </>;
 }
 
 const defaults = { count: '12', before_date: '2022-08-31', after_date: '2022-09-30', seed: '42', percent: '10' };
+
+function initialRunId() {
+  const linked = new URLSearchParams(window.location.search).get(runQuery);
+  return linked && /^[a-f0-9]{32}$/.test(linked) ? linked : sessionStorage.getItem(runKey);
+}
 
 export default function SyntheticPortfolio() {
   const [form, setForm] = useState(defaults);
   const [portfolio, setPortfolio] = useState<PortfolioOptions>(creditPortfolio);
   const [settingsKey, setSettingsKey] = useState(0);
   const [valuation, setValuation] = useState<'team2' | 'flat'>('team2');
-  const [id, setId] = useState(() => sessionStorage.getItem(runKey));
+  const [id, setId] = useState(initialRunId);
   const [run, setRun] = useState<Run>();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -231,12 +319,14 @@ export default function SyntheticPortfolio() {
         setRun(next);
         if (first) {
           first = false;
-          const { count, seed, before_date, after_date, discount_rate, valuation, portfolio } = next.parameters;
-          setForm({ count: String(count), seed: String(seed), before_date, after_date,
-            percent: String(Number(discount_rate) * 100) });
-          setValuation(valuation ?? 'flat');
-          setPortfolio(portfolio ?? { ...creditPortfolio, shares: [25, 25, 25, 25] });
-          setSettingsKey((key) => key + 1);
+          if (next.parameters.input !== 'uploaded') {
+            const { count, seed, before_date, after_date, discount_rate, valuation, portfolio } = next.parameters;
+            setForm({ count: String(count), seed: String(seed), before_date, after_date,
+              percent: String(Number(discount_rate) * 100) });
+            setValuation(valuation ?? 'flat');
+            setPortfolio(portfolio ?? { ...creditPortfolio, shares: [25, 25, 25, 25] });
+            setSettingsKey((key) => key + 1);
+          }
         }
         if (next.status === 'running') timer = window.setTimeout(() => { void poll(runId); }, 800);
       } catch (error) {
@@ -267,6 +357,11 @@ export default function SyntheticPortfolio() {
     try {
       const started = await requestCase1<{ id: string }>('/api/case1/runs', AbortSignal.timeout(15_000), parameters);
       sessionStorage.setItem(runKey, started.id);
+      const url = new URL(window.location.href);
+      if (url.searchParams.has(runQuery)) {
+        url.searchParams.set(runQuery, started.id);
+        window.history.replaceState(window.history.state, '', url);
+      }
       setRun(undefined);
       setPollError('');
       setId(started.id);

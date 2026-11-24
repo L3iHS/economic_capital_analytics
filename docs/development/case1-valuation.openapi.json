@@ -1,0 +1,506 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Кейс 1 — API оценки портфеля",
+    "description": "Контракт адаптера для задачи 4. Калькулятор команды 1 поставляет график будущих платежей, а адаптер дисконтирует его по выбранным кривым. `dnpv` — разность NPV сценария и базы на одной дате. В оценку входят тело, проценты и субсидии со знаками калькулятора. Для всех стрессов используется один договорный график. Начальный отток, капитал и междатовое изменение не входят в метрику этого маршрута.",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/case1/valuation": {
+      "post": {
+        "tags": [
+          "Case 1"
+        ],
+        "summary": "NPV и dNPV переданного портфеля",
+        "description": "Сервис запрашивает договорные графики команды 1 и оценивает одни и те же денежные потоки на базовой и стрессовых кривых. Сценарий меняет дисконтирование существующих платежей. При частичном или неполном расчёте весь запрос завершается с ошибкой. База имеет dNPV = 0.00. Итоги портфеля округляются после сложения неокруглённых NPV по сделкам (ROUND_HALF_UP), а dNPV вычисляется как разность отображаемых NPV. Сумма отображаемых строк может расходиться с итогом из-за округления. `cashflow_count` включает технические события. Порядок сделок в ответе — по числовому `deal_id`.",
+        "operationId": "valueCase1Portfolio",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValuationRequest"
+              },
+              "example": {
+                "report_date": "2022-09-30",
+                "valuation": "reference",
+                "portfolio_csv": "deal_id;currency_id;discriminator;report_dttm;deal_dttm;maturity_dttm;current_principal_amt;rate_type_cd;interest_rate\n1;RUB;SIMPLE;30.09.2022;30.09.2022;30.09.2023;100000;FIXED;0.10\n"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "NPV и dNPV по сделкам и портфелю.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationResponse"
+                },
+                "example": {
+                  "report_date": "2022-09-30",
+                  "currency": "RUB",
+                  "curve_source": {
+                    "mode": "reference",
+                    "file": "reference_ann.json",
+                    "reference_date": "2022-08-31",
+                    "discounting_method": "bucket"
+                  },
+                  "baseline_scenario": "base",
+                  "scenario_labels": {
+                    "base": "Базовая (Excel)",
+                    "stress": "Стресс (Excel)"
+                  },
+                  "deal_count": 1,
+                  "cashflow_count": 3,
+                  "portfolio": {
+                    "scenarios": {
+                      "base": {
+                        "npv": "98364.03",
+                        "dnpv": "0.00"
+                      },
+                      "stress": {
+                        "npv": "99967.79",
+                        "dnpv": "1603.76"
+                      }
+                    }
+                  },
+                  "deals": [
+                    {
+                      "scenarios": {
+                        "base": {
+                          "npv": "98364.03",
+                          "dnpv": "0.00"
+                        },
+                        "stress": {
+                          "npv": "99967.79",
+                          "dnpv": "1603.76"
+                        }
+                      },
+                      "deal_id": "1"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "На дату оценки нет полного рыночного снимка.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationError"
+                },
+                "example": {
+                  "detail": {
+                    "code": "market_snapshot_missing",
+                    "message": "На дату оценки нет полного рыночного снимка."
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Превышен лимит числа сделок или размера CSV.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationError"
+                },
+                "example": {
+                  "detail": {
+                    "code": "portfolio_too_large",
+                    "message": "В одном CSV допускается до 500 сделок."
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Запрос, параметры сделки или срок потока вне поддерживаемого контракта.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ValuationError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    }
+                  ]
+                },
+                "example": {
+                  "detail": {
+                    "code": "invalid_portfolio",
+                    "message": "Строка 2: currency_id должен быть RUB."
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Источник кривых или графиков вернул ошибку либо неполные данные.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationError"
+                },
+                "example": {
+                  "detail": {
+                    "code": "calculator_response_invalid",
+                    "message": "Калькулятор команды 1 вернул некорректный ответ."
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Калькулятор или источник кривых временно недоступен.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationError"
+                },
+                "example": {
+                  "detail": {
+                    "code": "calculator_unavailable",
+                    "message": "Не удалось получить ответ калькулятора команды 1."
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Истекло время ожидания источника кривых.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuationError"
+                },
+                "example": {
+                  "detail": {
+                    "code": "market_curves_failure",
+                    "message": "Истекло время ожидания сервиса кривых MOEX."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DealValue": {
+        "properties": {
+          "scenarios": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScenarioValue"
+            },
+            "type": "object",
+            "title": "Scenarios"
+          },
+          "deal_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "title": "Deal Id",
+            "description": "Идентификатор сделки из CSV в виде строки."
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenarios",
+          "deal_id"
+        ],
+        "title": "DealValue"
+      },
+      "MarketCurveSource": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "team2",
+            "title": "Mode",
+            "default": "team2"
+          },
+          "curve_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Curve Date"
+          },
+          "quote_time": {
+            "type": "string",
+            "title": "Quote Time"
+          },
+          "scenario_version": {
+            "type": "string",
+            "title": "Scenario Version"
+          },
+          "discounting_method": {
+            "type": "string",
+            "const": "exact",
+            "title": "Discounting Method",
+            "default": "exact"
+          }
+        },
+        "type": "object",
+        "required": [
+          "curve_date",
+          "quote_time",
+          "scenario_version"
+        ],
+        "title": "MarketCurveSource"
+      },
+      "PortfolioValue": {
+        "properties": {
+          "scenarios": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScenarioValue"
+            },
+            "type": "object",
+            "title": "Scenarios"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scenarios"
+        ],
+        "title": "PortfolioValue"
+      },
+      "ReferenceCurveSource": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "reference",
+            "title": "Mode",
+            "default": "reference"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "reference_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Reference Date"
+          },
+          "discounting_method": {
+            "type": "string",
+            "const": "bucket",
+            "title": "Discounting Method",
+            "default": "bucket"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "reference_date"
+        ],
+        "title": "ReferenceCurveSource"
+      },
+      "ScenarioValue": {
+        "properties": {
+          "npv": {
+            "type": "string",
+            "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+            "title": "Npv",
+            "description": "Приведённая стоимость будущих потоков в RUB."
+          },
+          "dnpv": {
+            "type": "string",
+            "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+            "title": "Dnpv",
+            "description": "NPV сценария минус NPV базы на ту же дату."
+          }
+        },
+        "type": "object",
+        "required": [
+          "npv",
+          "dnpv"
+        ],
+        "title": "ScenarioValue"
+      },
+      "ValuationRequest": {
+        "properties": {
+          "report_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Report Date",
+            "description": "Дата оценки. Все сделки относятся к этой дате. Максимум — 9969-12-31."
+          },
+          "portfolio_csv": {
+            "type": "string",
+            "title": "Portfolio Csv",
+            "description": "CSV с разделителем `;` и заголовком. До 500 сделок и 4 МиБ в UTF-8. Обязательные колонки: `deal_id`, `currency_id`, `discriminator`, `report_dttm`, `deal_dttm`, `maturity_dttm`, `current_principal_amt`, `rate_type_cd`, `interest_rate`. Имена точные, заголовок без BOM. Идентификаторы — уникальные положительные int64 без ведущих нулей. Входные даты сделок — ДД.ММ.ГГГГ, даты начала правил и ручных платежей также принимают ГГГГ-ММ-ДД. Сделки активны на `report_date`, валюта RUB, срок до погашения до 30 лет. Ставки передаются долями с десятичной точкой, суммы с точностью до копейки, депозиты имеют отрицательный текущий остаток. Поддерживаются ANN, RGM и SIMPLE с FIXED, опциональные графики `interest_payment_rule_*` и `regular_payment_rule_*` (для ANN/RGM), ручной график процентов и тела для SIMPLE, фиксированные субсидии по `sub_payment_rule_*`, поведенческий CPR из временного справочника калькулятора для ANN/RGM, ограничения ставки cap/floor. Коды периода — `ENDDATE` либо положительное число с суффиксом D/M/Y. `*_day_num` — 1–31 или -1. Для `principal_payment` используются пары `дата,сумма`, для `interest_payment` — даты. Элементы разделяются пробелами. Указывается не более 400 дат ручного графика. Для `accrued_interest` допускается пустое значение, ноль или сумма, совпадающая до копейки с реконструкцией по календарю ACT/365 без ручных графиков и переопределений. Заполненные поля плавающих ставок, репрайсинга и иные неподдерживаемые поля вызывают ошибку. `product`, `deal_report_dttm` и `start_principal_amt` принимаются как справочные поля."
+          },
+          "valuation": {
+            "type": "string",
+            "enum": [
+              "team2",
+              "reference"
+            ],
+            "title": "Valuation",
+            "description": "Рыночные кривые команды 2 или демонстрационные факторы контрольного примера. В режиме `team2` запрашиваются базовая и все шесть стрессовых кривых одной калибровки на дату оценки. В режиме `reference` используются две кривые из контрольного файла и бакетное дисконтирование. Этот режим применяет форму исходных кривых к запрошенной дате; исходная дата отражается в `reference_date`. Режим выбирается явно, автоматической подмены источника нет.",
+            "default": "team2"
+          },
+          "scenario_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Version",
+            "description": "Версия калибровки стрессов команды 2."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "report_date",
+          "portfolio_csv"
+        ],
+        "title": "ValuationRequest"
+      },
+      "ValuationResponse": {
+        "properties": {
+          "report_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Report Date"
+          },
+          "currency": {
+            "type": "string",
+            "const": "RUB",
+            "title": "Currency",
+            "default": "RUB"
+          },
+          "curve_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MarketCurveSource"
+              },
+              {
+                "$ref": "#/components/schemas/ReferenceCurveSource"
+              }
+            ],
+            "title": "Curve Source",
+            "discriminator": {
+              "propertyName": "mode",
+              "mapping": {
+                "reference": "#/components/schemas/ReferenceCurveSource",
+                "team2": "#/components/schemas/MarketCurveSource"
+              }
+            }
+          },
+          "baseline_scenario": {
+            "type": "string",
+            "title": "Baseline Scenario"
+          },
+          "scenario_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Scenario Labels"
+          },
+          "deal_count": {
+            "type": "integer",
+            "title": "Deal Count"
+          },
+          "cashflow_count": {
+            "type": "integer",
+            "title": "Cashflow Count",
+            "description": "Число событий в ответе калькулятора, включая технические строки."
+          },
+          "portfolio": {
+            "$ref": "#/components/schemas/PortfolioValue"
+          },
+          "deals": {
+            "items": {
+              "$ref": "#/components/schemas/DealValue"
+            },
+            "type": "array",
+            "title": "Deals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_date",
+          "curve_source",
+          "baseline_scenario",
+          "scenario_labels",
+          "deal_count",
+          "cashflow_count",
+          "portfolio",
+          "deals"
+        ],
+        "title": "ValuationResponse"
+      },
+      "ValuationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "HTTPValidationError": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "loc",
+                "msg",
+                "type"
+              ],
+              "properties": {
+                "loc": {
+                  "type": "array",
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  }
+                },
+                "msg": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

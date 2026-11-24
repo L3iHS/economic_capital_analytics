@@ -1,11 +1,21 @@
-export interface Parameters {
-  count: number;
-  seed: number;
+export interface ReportDates {
   before_date: string;
   after_date: string;
+}
+
+export interface Parameters extends ReportDates {
+  input?: never;
+  count: number;
+  seed: number;
   discount_rate: string;
   valuation?: 'flat' | 'team2';
   portfolio?: PortfolioOptions;
+}
+
+interface UploadedParameters extends ReportDates {
+  input: 'uploaded';
+  count: number;
+  valuation: 'team2' | 'reference';
 }
 
 export interface PortfolioOptions {
@@ -34,21 +44,45 @@ export interface Change {
   curve_effect?: string;
 }
 
+export interface DnpvChange {
+  before: string;
+  after: string;
+  delta: string;
+}
+
+export type DnpvInteractionFactor = 'time' | 'cashflows' | 'curves';
+
+export interface DnpvAttribution extends DnpvChange {
+  factors: Record<DnpvInteractionFactor | 'settled_payments' | 'entries' | 'exits', string>;
+  interactions: { factors: DnpvInteractionFactor[]; contribution: string }[];
+  rounding_adjustment: string;
+}
+
 export interface Deal extends Change {
   deal_id: string;
   principal_before: string;
   principal_after: string;
   scenarios?: Record<string, Change>;
+  dnpv?: Record<string, DnpvChange>;
 }
 
 interface Summary {
   matched_deals: number;
   closed_deals: number;
+  entered_deals?: number;
+  exited_deals?: number;
   cashflow_rows_before: number;
   cashflow_rows_after: number;
   portfolio: Change;
   composition?: Composition;
   scenarios?: Record<string, Change & { stress_delta_before?: string; stress_delta_after?: string }>;
+  dnpv?: Record<string, DnpvAttribution>;
+  curve_source?: {
+    mode: 'reference';
+    file: string;
+    reference_date: string;
+    scenarios: Record<string, string>;
+  };
   market?: {
     source_before: { curve_date: string; quote_time: string };
     source_after: { curve_date: string; quote_time: string };
@@ -60,7 +94,7 @@ interface Summary {
 export interface Run {
   id: string;
   status: 'running' | 'completed' | 'failed';
-  parameters: Parameters;
+  parameters: Parameters | UploadedParameters;
   processed: number;
   summary: Summary | null;
   error: string | null;
@@ -80,7 +114,7 @@ export interface Schedule {
 
 export interface DealDetails {
   summary: Deal;
-  payments: { before: Schedule; after: Schedule | null };
+  payments: { before: Schedule | null; after: Schedule | null };
 }
 
 export const runPath = (id: string) => `/api/case1/runs/${encodeURIComponent(id)}`;

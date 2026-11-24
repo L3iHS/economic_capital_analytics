@@ -14,6 +14,11 @@ from ..cashflows.rates import decimal_value
 from .synthetic import INPUT_DATE_FORMAT
 
 
+_PAYMENT_TYPES = frozenset(("principal_payment", "interest_payment", "close_payment", "prepayment",
+                            "sub_interest_payment"))
+_NON_PAYMENT_TYPES = frozenset(("repricing", "sub_repricing", "time_bucket_end"))
+
+
 def request_cashflows(portfolio_csv: str, base_url: str, *, timeout: float = 120) -> dict:
     url = urlsplit(base_url)
     if url.scheme not in ("http", "https") or not url.hostname or url.query or url.fragment:
@@ -62,6 +67,9 @@ def schedules_from_response(
 
     if payload.get("status") != "success":
         raise ValueError("Calculator did not return a successful batch")
+    for key in ("errors", "row_errors", "deals_loaded", "cashflows_generated"):
+        if type(payload.get(key)) is not int or payload[key] < 0:
+            raise ValueError(f"Calculator returned an invalid count: {key}")
     if payload["errors"] or payload["row_errors"]:
         detail = payload.get("first_deal_error") or payload.get("first_row_error")
         raise ValueError(
@@ -95,10 +103,13 @@ def schedules_from_response(
             principal = decimal_value(flow["principal_amt"], "principal_amt")
             interest = decimal_value(flow["interest_amt"], "interest_amt")
             subsidy = decimal_value(flow["sub_interest_amt"], "sub_interest_amt")
-            if flow["payment_type"] in ("repricing", "sub_repricing", "time_bucket_end"):
+            event = flow["payment_type"]
+            if event in _NON_PAYMENT_TYPES:
                 if principal or interest or subsidy:
                     raise ValueError(f"Non-payment event has a cash amount for deal {deal_id}")
                 continue
+            if event not in _PAYMENT_TYPES:
+                raise ValueError(f"Calculator returned an unknown payment type for deal {deal_id}")
             if not report < payment_date <= maturity:
                 raise ValueError(f"Payment date {payment_date} falls outside deal {deal_id}")
             balance = decimal_value(flow["remaining_balance"], "remaining_balance")

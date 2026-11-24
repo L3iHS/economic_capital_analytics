@@ -11,7 +11,7 @@ from unittest.mock import patch
 from economic_capital.case1.client import request_cashflows, schedules_from_response
 from economic_capital.case1.comparison import compare_batches, compare_portfolio
 from economic_capital.case1.synthetic import PortfolioOptions, write_portfolio
-from economic_capital.valuation import DiscountCurve, present_value
+from economic_capital.valuation import DiscountCurve, STANDARD_BUCKETS, present_value
 from economic_capital.valuation.market_curves import SCENARIOS
 
 
@@ -198,6 +198,58 @@ class Case1Tests(unittest.TestCase):
             effects = ("settled_payments_effect", "time_effect", "recalculation_effect", "curve_effect")
             self.assertEqual(sum(Decimal(item[field]) for field in effects), Decimal(item["delta_pv"]))
             self.assertNotEqual(Decimal(item["curve_effect"]), 0)
+
+    @patch("economic_capital.case1.comparison.request_cashflows")
+    def test_uploaded_dnpv_separates_new_and_exited_deals_and_joint_effect(self, request_cashflows):
+        header = "deal_id;discriminator;currency_id;report_dttm;maturity_dttm;current_principal_amt\n"
+        before_csv = header + "2;SIMPLE;RUB;31.08.2026;31.10.2026;50\n1;SIMPLE;RUB;31.08.2026;31.10.2026;100\n"
+        after_csv = header + "3;SIMPLE;RUB;30.09.2026;31.10.2026;60\n1;SIMPLE;RUB;30.09.2026;31.10.2026;70\n"
+
+        def calculate(portfolio_csv, _url):
+            rows = list(csv.DictReader(io.StringIO(portfolio_csv), delimiter=";"))
+            flows = []
+            for row in rows:
+                report = datetime.strptime(row["report_dttm"], "%d.%m.%Y").date().isoformat()
+                principal = int(row["current_principal_amt"])
+                payments = [("2026-10-31", principal)]
+                if row["deal_id"] == "1" and report == "2026-08-31":
+                    payments = [("2026-09-30", 20), ("2026-10-31", 80)]
+                flows.extend({
+                    "deal_id": int(row["deal_id"]), "discriminator": row["discriminator"],
+                    "currency_cd": row["currency_id"], "report_dttm": report,
+                    "payment_dttm": day, "payment_type": "principal_payment",
+                    "principal_amt": amount, "interest_amt": 0, "sub_interest_amt": 0,
+                    "remaining_balance": 0,
+                } for day, amount in payments)
+            return {"status": "success", "deals_loaded": len(rows), "cashflows_generated": len(flows),
+                    "errors": 0, "row_errors": 0, "cashflows": flows}
+
+        request_cashflows.side_effect = calculate
+        bucket = STANDARD_BUCKETS[-1:]
+        base = DiscountCurve("base", "Base", bucket, (Decimal(1),))
+        old = DiscountCurve("stress", "Stress", bucket, (Decimal("0.9"),))
+        new = DiscountCurve("stress", "Stress", bucket, (Decimal("0.8"),))
+        deals = []
+        summary = compare_batches(
+            before_date=date(2026, 8, 31), after_date=date(2026, 9, 30), count=3,
+            seed=42, discount_rate=Decimal("0.1"), calculator_url="http://calculator",
+            batch_size=1, save_batch=lambda _offset, _before, _after, batch: deals.extend(batch),
+            curves={"base": (base, base), "stress": (old, new)}, portfolios=(before_csv, after_csv),
+        )
+        self.assertEqual(summary["matched_deals"], 1)
+        self.assertEqual(summary["exited_deals"], 1)
+        self.assertEqual(summary["entered_deals"], 1)
+        result = summary["dnpv"]["stress"]
+        self.assertEqual((result["before"], result["after"], result["delta"]), ("-15.00", "-26.00", "-11.00"))
+        self.assertEqual(result["factors"], {
+            "settled_payments": "2.00", "time": "0.00", "cashflows": "1.00", "curves": "-8.00",
+            "entries": "-12.00", "exits": "5.00",
+        })
+        joint = {tuple(item["factors"]): item["contribution"] for item in result["interactions"]}
+        self.assertEqual(joint[("cashflows", "curves")], "1.00")
+        self.assertEqual(joint[("time", "cashflows", "curves")], "0.00")
+        self.assertEqual([item["dnpv"]["stress"]["delta"] for item in deals], ["-4.00", "5.00", "-12.00"])
+        self.assertEqual(result["rounding_adjustment"], "0.00")
 
     @staticmethod
     def deposit_response():

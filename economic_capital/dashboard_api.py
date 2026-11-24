@@ -16,14 +16,15 @@ from pydantic import BaseModel, Field, model_validator
 
 from .case1.runs import RunStore
 from .case1.synthetic import PortfolioOptions
+from .case1.uploaded import LAST_REPORT_DATE, MAX_PORTFOLIO_BYTES, PortfolioInputError, validate_portfolio_csv
+from .case1.valuation_api import create_valuation_router
 from .cashflows.records import as_date
 from .valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot
-from .valuation.sensitivity import analyse_market
+from .valuation.sensitivity import analyse_market, reference_curves
 
 DEFAULT_REFERENCE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "reference_ann.json"
 LOGGER = logging.getLogger(__name__)
 MAX_DEALS = 10_000
-LAST_REPORT_DATE = date(9969, 12, 31)  # Discount buckets can extend 30 years.
 
 
 class PortfolioParameters(BaseModel):
@@ -47,18 +48,27 @@ class CompositionParameters(BaseModel):
     portfolio: PortfolioParameters | None = None
 
 
-class RunParameters(CompositionParameters):
-    seed: int = Field(default=42, ge=-(2**53 - 1), le=2**53 - 1)
+class ReportDates(BaseModel):
     before_date: date = Field(le=LAST_REPORT_DATE)
     after_date: date = Field(le=LAST_REPORT_DATE)
-    discount_rate: Decimal = Field(default=Decimal("0.10"), gt=-1, max_digits=12, decimal_places=8)
-    valuation: Literal["flat", "team2"] = "flat"
 
     @model_validator(mode="after")
     def check_dates(self):
         if self.after_date <= self.before_date:
             raise ValueError("Вторая дата должна быть позже первой.")
         return self
+
+
+class RunParameters(CompositionParameters, ReportDates):
+    seed: int = Field(default=42, ge=-(2**53 - 1), le=2**53 - 1)
+    discount_rate: Decimal = Field(default=Decimal("0.10"), gt=-1, max_digits=12, decimal_places=8)
+    valuation: Literal["flat", "team2"] = "flat"
+
+
+class UploadedRunParameters(ReportDates):
+    before_csv: str = Field(max_length=MAX_PORTFOLIO_BYTES)
+    after_csv: str = Field(max_length=MAX_PORTFOLIO_BYTES)
+    valuation: Literal["team2", "reference"] = "team2"
 
 
 def create_app() -> FastAPI:
@@ -86,6 +96,21 @@ def create_app() -> FastAPI:
             yield
 
     app = FastAPI(title="Economic Capital Dashboard API", lifespan=lifespan)
+    app.include_router(create_valuation_router(
+        calculator_url=calculator_url, curve_url=curve_url, curve_timeout=curve_timeout,
+        reference=reference, reference_source=reference_path.name,
+    ))
+
+    def enqueue(parameters: dict, **options) -> dict:
+        store = app.state.store
+        run_id = store.start(parameters)
+        if run_id is None:
+            raise HTTPException(409, "Другой расчёт ещё выполняется.")
+        app.state.executor.submit(
+            store.calculate, run_id, **options, calculator_url=calculator_url,
+            batch_size=batch_size, curve_url=curve_url, curve_timeout=curve_timeout,
+        )
+        return {"id": run_id}
 
     def get_run(run_id: str, *, completed: bool = False) -> dict:
         run = app.state.store.get(run_id)
@@ -122,16 +147,43 @@ def create_app() -> FastAPI:
 
     @app.post("/api/case1/runs", status_code=202)
     def start(parameters: RunParameters):
-        store = app.state.store
-        run_id = store.start(parameters.model_dump(mode="json"))
-        if run_id is None:
-            raise HTTPException(409, "Другой расчёт ещё выполняется.")
-        app.state.executor.submit(
-            store.calculate, run_id, **parameters.model_dump(exclude={"portfolio"}),
+        return enqueue(
+            parameters.model_dump(mode="json"), **parameters.model_dump(exclude={"portfolio"}),
             options=parameters.portfolio.options() if parameters.portfolio else None,
-            calculator_url=calculator_url, batch_size=batch_size, curve_url=curve_url, curve_timeout=curve_timeout,
         )
-        return {"id": run_id}
+
+    @app.post("/api/case1/runs/portfolios", status_code=202)
+    def start_uploaded(parameters: UploadedRunParameters):
+        try:
+            before_ids = validate_portfolio_csv(
+                parameters.before_csv, parameters.before_date, max_deals=MAX_DEALS, allow_empty=True,
+            )
+            after_ids = validate_portfolio_csv(
+                parameters.after_csv, parameters.after_date, max_deals=MAX_DEALS, allow_empty=True,
+            )
+        except PortfolioInputError as error:
+            status = 413 if error.code == "portfolio_too_large" else 422
+            raise HTTPException(status, detail={"code": error.code, "message": str(error)}) from error
+        count = len(before_ids | after_ids)
+        if not count:
+            raise HTTPException(422, "Хотя бы один срез должен содержать сделки.")
+        if count > MAX_DEALS:
+            raise HTTPException(413, f"В двух срезах допускается до {MAX_DEALS} уникальных сделок.")
+        fields = {"before_csv", "after_csv"}
+        options = {}
+        if parameters.valuation == "reference":
+            curves = reference_curves(reference)
+            options["curves"] = {curve.id: (curve, curve) for curve in curves}
+            options["curve_source"] = {
+                "mode": "reference", "file": reference_path.name, "reference_date": report.isoformat(),
+                "scenarios": {curve.id: curve.name for curve in curves},
+            }
+        return enqueue(
+            parameters.model_dump(mode="json", exclude=fields) | {"count": count, "input": "uploaded"},
+            **parameters.model_dump(exclude=fields),
+            count=count, seed=42, discount_rate=Decimal("0.10"),
+            portfolios=(parameters.before_csv, parameters.after_csv), **options,
+        )
 
     @app.get("/api/case1/runs/{run_id}")
     def run_status(run_id: str):
