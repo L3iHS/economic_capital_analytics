@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from economic_capital.case1.dnpv_analysis import saved_direct
 from economic_capital.case1.runs import RunStore
 from economic_capital.valuation import DiscountCurve
 from tests.test_case1_valuation import DEAL, make_csv
@@ -89,3 +90,8 @@ class PortfolioHistoryTests(unittest.TestCase):
             self.assertEqual(run["summary"]["dnpv"]["stress"]["after"], july["stresses"]["stress"])
             self.assertEqual(store.deal_payments(run_id, 1, "after", 0, 1)["items"][0]["principal"], "200")
             self.assertEqual(store.portfolio_history("demo"), [series])
+            result = saved_direct(store, series, 0, 2, "stress", details=True)
+            self.assertEqual((result["dnpv_before"], result["dnpv_after"]),
+                             (may["stresses"]["stress"], july["stresses"]["stress"]))
+            self.assertEqual(result["deals"][0]["deal_id"], "1")
+            self.assertEqual(calculator.call_count, 4)

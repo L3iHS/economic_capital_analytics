@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { dynamicsHash, requestCase1 } from './data/case1';
+import { factorAnalysisHash } from './data/dnpvAnalysis';
 import type { HistorySeries, PortfolioHistoryData, Run } from './data/case1';
 import { case1Error } from './data/useCase1Resource';
 import { currencyAmount } from './domain/portfolio';
@@ -88,6 +89,8 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
       <button className={p.submit} disabled={busy || submitting || first >= second}>
         {submitting ? 'Запускаем сравнение…' : 'Сравнить даты'}
       </button>
+      {scenario && first < second && <a className={p.download}
+        href={factorAnalysisHash(portfolio, series.id, scenario, first, second)}>Факторный анализ dNPV</a>}
     </form>
     {first >= second && <p className={p.subtle}>Выберите вторую дату позже первой.</p>}
     {error && <p role="alert">{error}</p>}

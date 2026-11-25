@@ -52,6 +52,7 @@ def compare_batches(
     options: PortfolioOptions | None = None, curves: CurvePairs | None = None,
     portfolios: tuple[str, str] | None = None,
     saved_batches: Iterable[tuple[int, Snapshot, Snapshot]] | None = None,
+    explain_deals: bool = False,
 ) -> dict:
     """Compare batches using baseline-first curve pairs and unrounded portfolio PV."""
     if after_date <= before_date or batch_size < 1:
@@ -72,7 +73,7 @@ def compare_batches(
     matched = entered = exited = before_rows = after_rows = 0
     for offset, before, after in batches:
         try:
-            deals = _deal_values(before, after, curves, totals, factors, attribution)
+            deals = _deal_values(before, after, curves, totals, factors, attribution, explain_deals)
         except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
             end = min(offset + batch_size, count)
             raise ValueError(f"Сделки {offset + 1}–{end}: {error}") from error
@@ -211,7 +212,8 @@ def _discount(amounts: dict[date, Decimal], report: date, curve: DiscountCurve, 
 
 def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
                  totals: dict[str, dict[str, Decimal]], factors: dict,
-                 attribution: dict[str, ScenarioAttribution] | None = None) -> list[dict]:
+                 attribution: dict[str, ScenarioAttribution] | None = None,
+                 explain_deals: bool = False) -> list[dict]:
     deal_values = []
     base = next(iter(curves))
     for deal_id in dict.fromkeys((*before.schedules, *after.schedules)):
@@ -222,6 +224,8 @@ def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
         future = {day: amount for day, amount in initial_amounts.items() if day > after.report_date}
         settled = sum((amount for day, amount in initial_amounts.items() if day <= after.report_date), Decimal(0))
         changes = {}
+        deal_attribution = {}
+        deal_pv = {}
         with localcontext() as context:
             context.prec = 50
             for scenario, (old, new) in curves.items():
@@ -238,11 +242,16 @@ def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
                     totals[scenario][key] += value
                 changes[scenario] = _format_change(values)
                 if attribution is not None:
+                    own = ScenarioAttribution() if explain_deals else attribution[scenario]
                     _add_attribution(
-                        attribution[scenario], values, future, rolled_amounts, factors,
+                        own, values, future, rolled_amounts, factors,
                         before.report_date, after.report_date, old, new,
                         initial is not None, rolled is not None,
                     )
+                    if explain_deals:
+                        attribution[scenario].add(own)
+                        deal_attribution[scenario] = own
+                        deal_pv[scenario] = values
         item = {
             "deal_id": deal_id,
             "principal_before": _money(initial.opening_principal if initial else Decimal(0)),
@@ -254,6 +263,11 @@ def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
             item["dnpv"] = {
                 key: dnpv_change(changes[base], change) for key, change in changes.items() if key != base
             }
+            for key, change in item["dnpv"].items():
+                if explain_deals and deal_attribution:
+                    item["dnpv"][key] = deal_attribution[key].against(
+                        deal_attribution[base], change, stress_pv=deal_pv[key], base_pv=deal_pv[base],
+                    )
         deal_values.append(item)
 
     return deal_values

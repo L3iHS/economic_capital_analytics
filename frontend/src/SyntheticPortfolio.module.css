@@ -150,6 +150,10 @@
   font-weight: 600;
 }
 
+.factorDetail {
+  margin-top: 22px;
+}
+
 details[open] > .sectionToggle {
   margin-bottom: 14px;
 }

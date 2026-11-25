@@ -14,6 +14,13 @@ class ScenarioAttribution:
     entries: Decimal = Decimal(0)
     exits: Decimal = Decimal(0)
 
+    def add(self, other: "ScenarioAttribution") -> None:
+        for index, value in enumerate(other.states):
+            self.states[index] += value
+        self.settled_payments += other.settled_payments
+        self.entries += other.entries
+        self.exits += other.exits
+
     def against(self, base: "ScenarioAttribution", change: dict[str, str], *,
                 stress_pv: dict[str, Decimal], base_pv: dict[str, Decimal]) -> dict:
         with localcontext() as context:
@@ -48,11 +55,21 @@ class ScenarioAttribution:
             rounded_factors = {name: _round_money(value) for name, value in factors.items()}
             explained = sum(Decimal(value) for value in rounded_factors.values())
             explained += sum(Decimal(item["contribution"]) for item in interactions)
+            shapley = dict(factors)
+            for mask, value in joint.items():
+                for index, factor in enumerate(FACTORS):
+                    if mask & (1 << index):
+                        shapley[factor] += value / mask.bit_count()
+            rounded_shapley = {name: _round_money(value) for name, value in shapley.items()}
             return {
                 **change,
                 "factors": rounded_factors,
                 "interactions": interactions,
                 "rounding_adjustment": _round_money(Decimal(change["delta"]) - explained),
+                "shapley": rounded_shapley,
+                "shapley_rounding_adjustment": _round_money(
+                    Decimal(change["delta"]) - sum(map(Decimal, rounded_shapley.values()))
+                ),
             }
 
 

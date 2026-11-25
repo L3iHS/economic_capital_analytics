@@ -14,6 +14,6 @@ ENV PYTHONUNBUFFERED=1 ECON_CAP_DEAL_REFERENCE=/app/reference_ann.json
 WORKDIR /app
 COPY pyproject.toml ./
 COPY economic_capital/ ./economic_capital/
-RUN pip install --no-cache-dir ".[dashboard]"
+RUN pip install --no-cache-dir ".[dashboard,dnpv-model]"
 COPY tests/fixtures/reference_ann.json ./reference_ann.json
 CMD ["python", "-m", "uvicorn", "economic_capital.dashboard_api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]

@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Path as ApiPath, Query, Response
 from pydantic import BaseModel, Field, model_validator
 
+from .case1.dnpv_analysis_api import create_dnpv_router
 from .case1.runs import RunStore
 from .case1.synthetic import PortfolioOptions
 from .case1.uploaded import LAST_REPORT_DATE, MAX_PORTFOLIO_BYTES, PortfolioInputError, validate_portfolio_csv
@@ -112,6 +113,7 @@ def create_app() -> FastAPI:
             yield
 
     app = FastAPI(title="Economic Capital Dashboard API", lifespan=lifespan)
+    app.include_router(create_dnpv_router())
     app.include_router(create_valuation_router(
         calculator_url=calculator_url, curve_url=curve_url, curve_timeout=curve_timeout,
         reference=reference, reference_source=reference_path.name,

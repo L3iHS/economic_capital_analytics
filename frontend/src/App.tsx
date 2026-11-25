@@ -6,10 +6,12 @@ import s from './App.module.css';
 const DealSensitivity = lazy(() => import('./DealSensitivity'));
 const Generator = lazy(() => import('./SyntheticPortfolio'));
 const PortfolioDynamics = lazy(() => import('./PortfolioDynamics'));
+const DnpvAnalysis = lazy(() => import('./DnpvAnalysis'));
 const PortfolioDeals = lazy(() => import('./PortfolioDeals'));
 
 const pages = [
   { id: 'npv', label: 'Динамика NPV' },
+  { id: 'dnpv-factors', label: 'Факторный анализ dNPV' },
   { id: 'portfolio', label: 'Генератор портфеля' },
   { id: 'deal', label: 'Сделка: факторы' },
 ];
@@ -62,6 +64,9 @@ export default function App() {
       <Suspense fallback={<div className={s.loading} role="status">Загрузка…</div>}>
         {page === 'npv' && <PortfolioDynamics runId={run ?? undefined} portfolio={portfolio} scenario={scenario}
           onOpenDeals={openDeals} />}
+        {page === 'dnpv-factors' && <DnpvAnalysis key={hash} portfolio={portfolio} scenario={scenario}
+          series={params.get('series') ?? undefined}
+          before={params.get('before') ?? undefined} after={params.get('after') ?? undefined} />}
         {page === 'portfolio' && <Generator onOpenRun={openRun} />}
         {page === 'deal' && <DealSensitivity />}
         {page === 'portfolio-deals' && <PortfolioDeals key={run} />}
