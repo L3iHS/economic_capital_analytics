@@ -131,6 +131,29 @@
   height: 260px;
 }
 
+.historyChart {
+  height: clamp(240px, 34vw, 340px);
+  margin-top: 12px;
+}
+
+.historyFilters {
+  margin: 14px 0;
+}
+
+.fieldsRow label {
+  min-width: 0;
+}
+
+.sectionToggle {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+details[open] > .sectionToggle {
+  margin-bottom: 14px;
+}
+
 .search {
   align-items: end;
   margin-bottom: 16px;

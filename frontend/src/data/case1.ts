@@ -16,6 +16,9 @@ interface UploadedParameters extends ReportDates {
   input: 'uploaded';
   count: number;
   valuation: 'team2' | 'reference';
+  portfolio_id?: string;
+  snapshots?: { before: SnapshotReference; after: SnapshotReference };
+  series?: string;
 }
 
 export interface PortfolioOptions {
@@ -67,6 +70,7 @@ export interface Deal extends Change {
 }
 
 interface Summary {
+  history_series?: string;
   matched_deals: number;
   closed_deals: number;
   entered_deals?: number;
@@ -99,6 +103,37 @@ export interface Run {
   summary: Summary | null;
   error: string | null;
   phase?: 'loading_curves' | 'calculating' | null;
+}
+
+export interface SnapshotReference {
+  run: string;
+  period: PaymentPeriod;
+}
+
+export interface HistoryPoint extends SnapshotReference {
+  report_date: string;
+  base: string;
+  stresses: Record<string, string>;
+  curve_date: string;
+}
+
+export interface HistorySeries {
+  id: string;
+  currency: string;
+  scenarios: Record<string, string>;
+  scenario_version: string | null;
+  points: HistoryPoint[];
+  missing_dates: string[];
+}
+
+export interface PortfolioHistoryData {
+  portfolios: string[];
+  series: HistorySeries[];
+}
+
+export interface RecentRuns {
+  items: Pick<Run, 'id' | 'status' | 'parameters'>[];
+  has_more: boolean;
 }
 
 export interface DealPage {
@@ -140,15 +175,25 @@ export interface PortfolioPaymentOverview {
   }[];
 }
 
-export const portfolioRunKey = 'case1-portfolio-run';
+export const generatorRunKey = 'case1-generator-run';
+const legacyRunKey = 'case1-portfolio-run';
 export const portfolioRunQuery = 'portfolio_run';
 
 export function initialPortfolioRunId() {
   const linked = new URLSearchParams(window.location.search).get(portfolioRunQuery);
-  return linked && /^[a-f0-9]{32}$/.test(linked) ? linked : sessionStorage.getItem(portfolioRunKey);
+  return linked && /^[a-f0-9]{32}$/.test(linked)
+    ? linked : sessionStorage.getItem(generatorRunKey) ?? sessionStorage.getItem(legacyRunKey);
 }
 
 export const runPath = (id: string) => `/api/case1/runs/${encodeURIComponent(id)}`;
+
+export function dynamicsHash(run?: string, portfolio?: string, scenario?: string) {
+  const params = new URLSearchParams();
+  if (run) params.set('run', run);
+  if (portfolio) params.set('portfolio', portfolio);
+  if (scenario) params.set('scenario', scenario);
+  return params.size ? `#npv?${params}` : '#npv';
+}
 
 export async function requestCase1<T>(path: string, signal: AbortSignal, parameters?: object): Promise<T> {
   const response = await fetch(path, {
@@ -161,6 +206,9 @@ export async function requestCase1<T>(path: string, signal: AbortSignal, paramet
     const error: { detail?: unknown } | null = await response.json().catch(() => null);
     const detail = error?.detail;
     if (typeof detail === 'string') throw new Error(detail);
+    if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string') {
+      throw new Error(detail.message);
+    }
     if (response.status === 422) {
       const reasons = Array.isArray(detail) ? detail.map((item: { msg?: string }) =>
         item.msg?.replace(/^Value error, /, '')).filter(Boolean) : [];

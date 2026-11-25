@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 import io
 from itertools import islice
-from typing import Callable, Iterator
+from typing import Callable, Iterable, Iterator
 
 from ..cashflows.dates import year_fraction
 from ..cashflows.models import ScheduleResult
@@ -51,6 +51,7 @@ def compare_batches(
     save_batch: Callable[[int, Snapshot, Snapshot, list[dict]], None],
     options: PortfolioOptions | None = None, curves: CurvePairs | None = None,
     portfolios: tuple[str, str] | None = None,
+    saved_batches: Iterable[tuple[int, Snapshot, Snapshot]] | None = None,
 ) -> dict:
     """Compare batches using baseline-first curve pairs and unrounded portfolio PV."""
     if after_date <= before_date or batch_size < 1:
@@ -59,20 +60,18 @@ def compare_batches(
     if curves is None:
         curve = DiscountCurve.flat("comparison", "Flat comparison curve", discount_rate)
         curves = {curve.id: (curve, curve)}
-    if portfolios is None:
-        batches = _synthetic_batches(count, seed, before_date, options, batch_size)
+    if saved_batches is not None:
+        batches = saved_batches
     else:
-        batches = _uploaded_batches(portfolios, batch_size)
+        inputs = (_uploaded_batches(portfolios, batch_size) if portfolios is not None else
+                  _synthetic_batches(count, seed, before_date, options, batch_size))
+        batches = _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size)
     totals = {key: dict.fromkeys(VALUE_FIELDS, Decimal(0)) for key in curves}
     attribution = {key: ScenarioAttribution() for key in curves} if len(curves) > 1 else None
     factors = {}
     matched = entered = exited = before_rows = after_rows = 0
-    for offset, before_csv, after_csv in batches:
+    for offset, before, after in batches:
         try:
-            before = _calculate_snapshot(before_csv, before_date, calculator_url)
-            if after_csv is None:
-                after_csv = _roll_forward(before, after_date)
-            after = _calculate_snapshot(after_csv, after_date, calculator_url)
             deals = _deal_values(before, after, curves, totals, factors, attribution)
         except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
             end = min(offset + batch_size, count)
@@ -86,11 +85,24 @@ def compare_batches(
         after_rows += after.response["cashflows_generated"]
     result = _report(before_date, after_date, None if market else discount_rate,
                      totals, matched, matched + exited, before_rows, after_rows, attribution)
-    if portfolios is not None:
+    if portfolios is not None or saved_batches is not None:
         result.update(entered_deals=entered, exited_deals=exited)
     if options:
         result["composition"] = options.composition(count)
     return result
+
+
+def _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size):
+    for offset, before_csv, after_csv in inputs:
+        try:
+            before = _calculate_snapshot(before_csv, before_date, calculator_url)
+            if after_csv is None:
+                after_csv = _roll_forward(before, after_date)
+            after = _calculate_snapshot(after_csv, after_date, calculator_url)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
+            end = min(offset + batch_size, count)
+            raise ValueError(f"Сделки {offset + 1}–{end}: {error}") from error
+        yield offset, before, after
 
 
 def _synthetic_batches(count: int, seed: int, before_date: date, options: PortfolioOptions | None,

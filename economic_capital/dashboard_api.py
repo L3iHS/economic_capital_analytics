@@ -29,6 +29,7 @@ LOGGER = logging.getLogger(__name__)
 MAX_DEALS = 10_000
 PaymentPeriod = Literal["before", "after"]
 DealId = Annotated[int, ApiPath(ge=1, le=2**63 - 1)]
+PortfolioId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")]
 
 
 class PortfolioParameters(BaseModel):
@@ -73,6 +74,17 @@ class UploadedRunParameters(ReportDates):
     before_csv: str = Field(max_length=MAX_PORTFOLIO_BYTES)
     after_csv: str = Field(max_length=MAX_PORTFOLIO_BYTES)
     valuation: Literal["team2", "reference"] = "team2"
+    portfolio_id: PortfolioId | None = None
+
+
+class SnapshotReference(BaseModel):
+    run: str = Field(pattern=r"^[a-f0-9]{32}$")
+    period: PaymentPeriod
+
+
+class HistoryComparison(BaseModel):
+    before: SnapshotReference
+    after: SnapshotReference
 
 
 def create_app() -> FastAPI:
@@ -158,17 +170,15 @@ def create_app() -> FastAPI:
 
     @app.post("/api/case1/runs/portfolios", status_code=202)
     def start_uploaded(parameters: UploadedRunParameters):
-        try:
-            before_ids = validate_portfolio_csv(
-                parameters.before_csv, parameters.before_date, max_deals=MAX_DEALS, allow_empty=True,
-            )
-            after_ids = validate_portfolio_csv(
-                parameters.after_csv, parameters.after_date, max_deals=MAX_DEALS, allow_empty=True,
-            )
-        except PortfolioInputError as error:
-            status = 413 if error.code == "portfolio_too_large" else 422
-            raise HTTPException(status, detail={"code": error.code, "message": str(error)}) from error
-        count = len(before_ids | after_ids)
+        ids = set()
+        for day, csv_text in ((parameters.before_date, parameters.before_csv),
+                              (parameters.after_date, parameters.after_csv)):
+            try:
+                ids.update(validate_portfolio_csv(csv_text, day, max_deals=MAX_DEALS, allow_empty=True))
+            except PortfolioInputError as error:
+                status = 413 if error.code == "portfolio_too_large" else 422
+                raise HTTPException(status, detail={"code": error.code, "message": f"{day}: {error}"}) from error
+        count = len(ids)
         if not count:
             raise HTTPException(422, "Хотя бы один срез должен содержать сделки.")
         if count > MAX_DEALS:
@@ -183,10 +193,57 @@ def create_app() -> FastAPI:
                 "scenarios": {curve.id: curve.name for curve in curves},
             }
         return enqueue(
-            parameters.model_dump(mode="json", exclude=fields) | {"count": count, "input": "uploaded"},
+            parameters.model_dump(mode="json", exclude=fields, exclude_none=True) | {"count": count, "input": "uploaded"},
             **parameters.model_dump(exclude=fields),
             count=count, seed=42, discount_rate=Decimal("0.10"),
             portfolios=(parameters.before_csv, parameters.after_csv), **options,
+        )
+
+    @app.get("/api/case1/runs")
+    def recent_runs(limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)):
+        rows = app.state.store.recent(limit + 1, offset)
+        return {"items": rows[:limit], "has_more": len(rows) > limit}
+
+    @app.get("/api/case1/portfolio-history")
+    def portfolio_history(portfolio_id: PortfolioId | None = None):
+        store = app.state.store
+        return {"portfolios": store.portfolio_ids(),
+                "series": store.portfolio_history(portfolio_id) if portfolio_id is not None else []}
+
+    @app.post("/api/case1/runs/compare-snapshots", status_code=202)
+    def compare_history(parameters: HistoryComparison):
+        first, second = parameters.before, parameters.after
+        before, after = (get_run(ref.run, completed=True) for ref in (first, second))
+        profile = before["parameters"].get("portfolio_id")
+        series = before["summary"].get("history_series")
+        if not profile or profile != after["parameters"].get("portfolio_id"):
+            raise HTTPException(422, "Выберите срезы одного портфеля.")
+        if not series or series != after["summary"].get("history_series"):
+            raise HTTPException(422, "Для сравнения нужна одинаковая версия сценариев дисконтирования.")
+        before_date, after_date = (
+            date.fromisoformat(run["summary"][f"report_date_{ref.period}"])
+            for run, ref in ((before, first), (after, second))
+        )
+        if before_date >= after_date:
+            raise HTTPException(422, "Вторая дата должна быть позже первой.")
+        if first.run == second.run:
+            return {"id": first.run}
+        store = app.state.store
+        count = store.snapshot_deal_count(first.run, first.period, second.run, second.period)
+        if count > MAX_DEALS:
+            raise HTTPException(413, f"В двух срезах допускается до {MAX_DEALS} уникальных сделок.")
+        refs = parameters.model_dump(mode="json")
+        previous = store.find_comparison(refs)
+        if previous:
+            return {"id": previous}
+        valuation = before["parameters"]["valuation"]
+        return enqueue(
+            {"input": "uploaded", "portfolio_id": profile, "valuation": valuation, "count": count,
+             "before_date": before_date.isoformat(), "after_date": after_date.isoformat(),
+             "snapshots": refs, "series": series},
+            valuation=valuation, before_date=before_date, after_date=after_date,
+            count=count, seed=42, discount_rate=Decimal("0.10"),
+            saved_sources=(before, first.period, after, second.period),
         )
 
     @app.get("/api/case1/runs/{run_id}")

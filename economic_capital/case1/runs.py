@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from ..valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot
 from .comparison import Snapshot, compare_batches
+from .history import curve_record, history_point, restore_curve, restore_schedule, series_key
 from .payment_overview import PaymentOverview
 
 LOGGER = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ class RunStore:
                 SELECT ?, 'running', ?, ?
                 WHERE NOT EXISTS (SELECT 1 FROM runs WHERE status = 'running')
             """, (run_id, json.dumps(parameters), "loading_curves" if parameters.get("valuation") == "team2"
+                   and "snapshots" not in parameters
                    else "calculating")).rowcount
         return run_id if inserted else None
 
@@ -70,6 +72,115 @@ class RunStore:
             "parameters": json.loads(row["parameters"]),
             "summary": json.loads(row["summary"]) if row["summary"] else None,
         }
+
+    def recent(self, limit: int, offset: int) -> list[dict]:
+        with self.connect() as db:
+            return [
+                {**dict(row), "parameters": json.loads(row["parameters"])}
+                for row in db.execute("""
+                    SELECT id, status, parameters FROM runs ORDER BY rowid DESC LIMIT ? OFFSET ?
+                """, (limit, offset))
+            ]
+
+    def portfolio_ids(self) -> list[str]:
+        with self.connect() as db:
+            return [row["portfolio"] for row in db.execute("""
+                SELECT DISTINCT json_extract(parameters, '$.portfolio_id') AS portfolio
+                FROM runs
+                WHERE portfolio IS NOT NULL
+                ORDER BY portfolio
+            """)]
+
+    def portfolio_history(self, portfolio_id: str) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("""
+                SELECT id, status, summary, parameters FROM runs WHERE status IN ('completed', 'failed')
+                    AND json_extract(parameters, '$.portfolio_id') = ?
+                    AND json_extract(parameters, '$.snapshots') IS NULL
+                ORDER BY rowid DESC
+            """, (portfolio_id,)).fetchall()
+        series = {}
+        unavailable: dict[str, set[str]] = {}
+        for row in rows:
+            parameters = json.loads(row["parameters"])
+            if row["status"] == "failed":
+                dates = unavailable.setdefault(parameters["valuation"], set())
+                dates.update((parameters["before_date"], parameters["after_date"]))
+                continue
+            summary = json.loads(row["summary"])
+            key = summary.get("history_series")
+            if key is None:
+                continue
+            source = summary.get("market") or summary["curve_source"]
+            group = series.setdefault(key, {
+                "id": key, "currency": summary["currency"], "scenarios": source["scenarios"],
+                "scenario_version": source.get("scenario_version"), "points": {},
+            })
+            for period in ("before", "after"):
+                point = history_point(row["id"], summary, period)
+                group["points"].setdefault(point["report_date"], point)
+        for group in series.values():
+            points = group["points"]
+            failed_dates = unavailable.get(group["id"].split(":", 1)[0], set())
+            group["missing_dates"] = sorted(failed_dates - points.keys())
+            group["points"] = [points[day] for day in sorted(points)]
+        return list(series.values())
+
+    def snapshot_batches(self, before: dict, before_period: str, after: dict, after_period: str, batch_size: int):
+        sources = ((before["summary"], before_period), (after["summary"], after_period))
+        last_deal_id = 0
+        offset = 0
+        while True:
+            with self.connect() as db:
+                rows = db.execute("""
+                    WITH ids AS (
+                        SELECT deal_id FROM deals WHERE run_id = ? AND deal_id > ?
+                        UNION
+                        SELECT deal_id FROM deals WHERE run_id = ? AND deal_id > ?
+                        ORDER BY deal_id LIMIT ?
+                    )
+                    SELECT ids.deal_id, json_extract(old.payments, ?) AS before,
+                           json_extract(new.payments, ?) AS after
+                    FROM ids LEFT JOIN deals AS old ON old.run_id = ? AND old.deal_id = ids.deal_id
+                             LEFT JOIN deals AS new ON new.run_id = ? AND new.deal_id = ids.deal_id
+                    ORDER BY ids.deal_id
+                """, (before["id"], last_deal_id, after["id"], last_deal_id, batch_size,
+                      f"$.{before_period}", f"$.{after_period}", before["id"], after["id"])).fetchall()
+            if not rows:
+                return
+            last_deal_id = rows[-1]["deal_id"]
+            active = [row for row in rows if row["before"] is not None or row["after"] is not None]
+            if not active:
+                continue
+            sides = []
+            for key, (summary, period) in zip(("before", "after"), sources):
+                schedules = (restore_schedule(json.loads(row[key])) for row in active if row[key] is not None)
+                sides.append(Snapshot(date.fromisoformat(summary[f"report_date_{period}"]), "",
+                                      {"cashflows_generated": summary[f"cashflow_rows_{period}"] if offset == 0 else 0},
+                                      {schedule.deal_id: schedule for schedule in schedules}))
+            yield offset, sides[0], sides[1]
+            offset += len(active)
+
+    def snapshot_curves(self, run_id: str, period: str):
+        records = json.loads((self.directory / run_id / "valuation-curves.json").read_text(encoding="utf-8"))
+        return {record["id"]: restore_curve(record) for record in records[period]}
+
+    def snapshot_deal_count(self, before: str, before_period: str, after: str, after_period: str) -> int:
+        with self.connect() as db:
+            return db.execute("""
+                SELECT COUNT(DISTINCT deal_id) FROM deals
+                WHERE (run_id = ? AND json_extract(payments, ?) IS NOT NULL)
+                   OR (run_id = ? AND json_extract(payments, ?) IS NOT NULL)
+            """, (before, f"$.{before_period}", after, f"$.{after_period}")).fetchone()[0]
+
+    def find_comparison(self, refs: dict) -> str | None:
+        with self.connect() as db:
+            row = db.execute("""
+                SELECT id FROM runs WHERE status IN ('running', 'completed')
+                    AND json_extract(parameters, '$.snapshots') = ?
+                ORDER BY rowid DESC LIMIT 1
+            """, (json.dumps(refs, separators=(",", ":")),)).fetchone()
+        return row["id"] if row else None
 
     def deals(self, run_id: str, offset: int, limit: int) -> list[dict]:
         with self.connect() as db:
@@ -153,12 +264,30 @@ class RunStore:
         return result
 
     def calculate(self, run_id: str, *, valuation: str = "flat", curve_url: str = "",
-                  curve_timeout: float = 390, curve_source: dict | None = None, **options) -> None:
+                  curve_timeout: float = 390, curve_source: dict | None = None,
+                  portfolio_id: str | None = None, saved_sources: tuple | None = None, **options) -> None:
         try:
             directory = self.directory / run_id
             directory.mkdir()
             metadata = {}
-            if valuation == "team2":
+            if saved_sources:
+                before_run, before_period, after_run, after_period = saved_sources
+                before_curves = self.snapshot_curves(before_run["id"], before_period)
+                after_curves = self.snapshot_curves(after_run["id"], after_period)
+                options["curves"] = {key: (curve, after_curves[key]) for key, curve in before_curves.items()}
+                options["saved_batches"] = self.snapshot_batches(
+                    before_run, before_period, after_run, after_period, options["batch_size"],
+                )
+                before_market = before_run["summary"].get("market")
+                if before_market:
+                    metadata = {
+                        **before_market,
+                        "source_before": before_market[f"source_{before_period}"],
+                        "source_after": after_run["summary"]["market"][f"source_{after_period}"],
+                    }
+                else:
+                    curve_source = before_run["summary"]["curve_source"]
+            elif valuation == "team2":
                 after = load_market_snapshot(curve_url, options["after_date"], timeout=curve_timeout)
                 before = load_market_snapshot(curve_url, options["before_date"], timeout=curve_timeout,
                                               scenario_version=after.source["scenario_version"])
@@ -176,18 +305,23 @@ class RunStore:
             overviews = {key: PaymentOverview(options[f"{key}_date"]) for key in ("before", "after")}
 
             def save_batch(offset: int, before: Snapshot, after: Snapshot, deals: list[dict]) -> None:
-                self._save_batch(run_id, directory, offset, before, after, deals)
+                self._save_batch(run_id, directory, offset, before, after, deals, save_inputs=not saved_sources)
                 for key, snapshot in (("before", before), ("after", after)):
                     for schedule in snapshot.schedules.values():
                         for payment in schedule.rows:
                             overviews[key].add(schedule.currency, payment.date, payment.principal, payment.interest)
 
             summary = compare_batches(**options, save_batch=save_batch)
+            if metadata:
+                summary["market"] = metadata
+            if curve_source:
+                summary["curve_source"] = curve_source
+            if portfolio_id:
+                curves = {period: [curve_record(pair[index]) for pair in options["curves"].values()]
+                          for index, period in enumerate(("before", "after"))}
+                summary["history_series"] = series_key(summary, curves)
+                (directory / "valuation-curves.json").write_text(json.dumps(curves), encoding="utf-8")
             with self.connect() as db:
-                if metadata:
-                    summary["market"] = metadata
-                if curve_source:
-                    summary["curve_source"] = curve_source
                 self._save_overviews(db, run_id, overviews, summary["currency"])
                 db.execute("UPDATE runs SET status = 'completed', summary = ?, phase = NULL WHERE id = ?",
                            (json.dumps(summary), run_id))
@@ -199,12 +333,13 @@ class RunStore:
                 db.execute("UPDATE runs SET status = 'failed', error = ?, phase = NULL WHERE id = ?", (message, run_id))
 
     def _save_batch(self, run_id: str, directory: Path, offset: int,
-                    before: Snapshot, after: Snapshot, deals: list[dict]) -> None:
-        for label, snapshot in (("before", before), ("after", after)):
-            prefix = directory / f"batch-{offset + 1:05d}-{label}"
-            prefix.with_suffix(".csv").write_text(snapshot.portfolio_csv, encoding="utf-8", newline="")
-            with prefix.with_suffix(".json").open("w", encoding="utf-8") as stream:
-                json.dump(snapshot.response, stream, ensure_ascii=False, allow_nan=False)
+                    before: Snapshot, after: Snapshot, deals: list[dict], *, save_inputs: bool = True) -> None:
+        if save_inputs:
+            for label, snapshot in (("before", before), ("after", after)):
+                prefix = directory / f"batch-{offset + 1:05d}-{label}"
+                prefix.with_suffix(".csv").write_text(snapshot.portfolio_csv, encoding="utf-8", newline="")
+                with prefix.with_suffix(".json").open("w", encoding="utf-8") as stream:
+                    json.dump(snapshot.response, stream, ensure_ascii=False, allow_nan=False)
         records = []
         for deal in deals:
             deal_id = deal["deal_id"]

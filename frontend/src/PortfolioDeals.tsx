@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { initialPortfolioRunId, runPath } from './data/case1';
+import { dynamicsHash, initialPortfolioRunId, runPath } from './data/case1';
 import type { DealPage, DealPaymentPage, PaymentPeriod, Run } from './data/case1';
 import { useCase1Resource } from './data/useCase1Resource';
 import { currencyAmount } from './domain/portfolio';
@@ -75,7 +75,8 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
   const [scenario, setScenario] = useState(initialScenario && scenarios && Object.hasOwn(scenarios, initialScenario)
     ? initialScenario : Object.keys(scenarios ?? {})[0] ?? '');
   const attributions = run.summary?.dnpv;
-  const stress = attributions?.[scenario] ? scenario : Object.keys(attributions ?? {})[0];
+  const stress = attributions?.[scenario] ? scenario : undefined;
+  const portfolio = run.parameters.input === 'uploaded' ? run.parameters.portfolio_id : undefined;
   const path = `${runPath(run.id)}/deals?${filter ? `deal_id=${encodeURIComponent(filter)}&` : ''}`;
   const { data: page, error, retry, previous } = useCase1Resource<DealPage>(`${path}offset=${offset}&limit=${pageSize}`);
   const total = page?.total ?? (previous?.path.startsWith(`${path}offset=`) ? previous.data?.total : undefined);
@@ -84,6 +85,7 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
     setSelected(id);
     const params = new URLSearchParams({ run: run.id, deal: id });
     if (scenarios) params.set('scenario', scenario);
+    if (portfolio) params.set('portfolio', portfolio);
     window.history.replaceState(null, '', `#portfolio-deals?${params}`);
     if (id === selected) document.getElementById('selected-deal')?.focus();
   }
@@ -101,6 +103,7 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
   }
 
   return <>
+    <div><a className={p.download} href={dynamicsHash(run.id, portfolio, scenario)}>К сравнению дат</a></div>
     <section className={p.panel} aria-labelledby="portfolio-deal-list">
       <h2 className={s.sectionTitle} id="portfolio-deal-list">Список сделок</h2>
       <p className={p.subtle}>Отчётные даты {formatDate(run.parameters.before_date)} и {formatDate(run.parameters.after_date)}
@@ -134,7 +137,7 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
   </>;
 }
 
-export default function PortfolioDeals({ onPortfolio }: { onPortfolio: () => void }) {
+export default function PortfolioDeals() {
   const [params] = useState(() => new URLSearchParams(window.location.hash.split('?')[1]));
   const [runId] = useState(() => params.get('run') || initialPortfolioRunId());
   const { data: run, error, retry } = useCase1Resource<Run>(runId ? runPath(runId) : null);
@@ -150,7 +153,8 @@ export default function PortfolioDeals({ onPortfolio }: { onPortfolio: () => voi
       {run?.status === 'running' && <p role="status">Расчёт выполняется. Список сделок появится после завершения.</p>}
       {run?.status === 'failed' && <p role="alert">Расчёт завершился ошибкой. {run.error}</p>}
       <div className={p.actions}>
-        <button className={s.retryButton} type="button" onClick={onPortfolio}>К портфелю</button>
+        <a className={p.download} href={dynamicsHash(runId ?? undefined, params.get('portfolio') ?? undefined,
+          params.get('scenario') ?? undefined)}>К динамике NPV</a>
         {run?.status === 'running' && <button className={s.retryButton} type="button" onClick={retry}>Проверить статус</button>}
       </div>
     </section>}
