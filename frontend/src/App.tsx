@@ -8,7 +8,8 @@ import s from './App.module.css';
 const WaterfallChart = lazy(() => import('./components/WaterfallChart'));
 const DealSensitivityPage = lazy(() => import('./DealSensitivity'));
 const SyntheticPortfolio = lazy(() => import('./SyntheticPortfolio'));
-type Page = 'overview' | 'interactions' | 'checks' | 'deal' | 'portfolio';
+const PortfolioDeals = lazy(() => import('./PortfolioDeals'));
+type Page = 'overview' | 'interactions' | 'checks' | 'deal' | 'portfolio' | 'portfolio-deals';
 type Resource =
   | { status: 'loading' }
   | { status: 'ready'; result: AnalysisResult }
@@ -20,10 +21,11 @@ const pages: { id: Page; label: string; title: string }[] = [
   { id: 'checks', label: 'Проверки', title: 'Проверки результата' },
   { id: 'deal', label: 'Сделка: факторы', title: 'Чувствительность PV сделки' },
   { id: 'portfolio', label: 'Синтетический портфель', title: 'Синтетический портфель' },
+  { id: 'portfolio-deals', label: 'Сделки портфеля', title: 'Сделки портфеля' },
 ];
 
 function pageFromHash(): Page {
-  const id = window.location.hash.slice(1);
+  const id = window.location.hash.slice(1).split('?')[0];
   return pages.some((item) => item.id === id) ? id as Page : 'overview';
 }
 
@@ -233,8 +235,15 @@ export default function App() {
     else setScenarioId(id);
   }
   function setPage(next: Page) {
+    if (next === page) return;
     setPageState(next);
     window.history.replaceState(null, '', `#${next}`);
+  }
+  function openPortfolioDeals(runId: string, scenario: string, dealId?: string) {
+    const params = new URLSearchParams({ run: runId, scenario });
+    if (dealId) params.set('deal', dealId);
+    window.history.replaceState(null, '', `#portfolio-deals?${params}`);
+    setPageState('portfolio-deals');
   }
   function selectFactor(key: string) { setSelectedKey((current) => current === key ? null : key); }
   function clearSelection() {
@@ -251,9 +260,11 @@ export default function App() {
       </nav>
       <span className={s.demoTag}>{page === 'deal' ? 'Анализ одной сделки' : 'Синтетические данные'}</span>
     </header>
-    {page === 'deal' || page === 'portfolio' ? <main className={s.main} id="dashboard-content">
+    {page === 'deal' || page === 'portfolio' || page === 'portfolio-deals' ? <main className={s.main} id="dashboard-content">
       <Suspense fallback={<div className={s.loading} role="status">Загрузка расчёта…</div>}>
-        {page === 'deal' ? <DealSensitivityPage /> : <SyntheticPortfolio />}
+        {page === 'deal' && <DealSensitivityPage />}
+        {page === 'portfolio' && <SyntheticPortfolio onOpenDeals={openPortfolioDeals} />}
+        {page === 'portfolio-deals' && <PortfolioDeals onPortfolio={() => setPage('portfolio')} />}
       </Suspense>
     </main> : <main className={s.main} id="dashboard-content" aria-busy={resource.status === 'loading'}>
       <div className={s.titleRow}>

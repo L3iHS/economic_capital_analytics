@@ -1,17 +1,19 @@
 """Dashboard HTTP API for deal sensitivity and synthetic portfolio runs."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+import csv
 from datetime import date
 from decimal import Decimal
+import io
 import json
 import logging
 from math import isfinite
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Path as ApiPath, Query, Response
 from pydantic import BaseModel, Field, model_validator
 
 from .case1.runs import RunStore
@@ -25,6 +27,8 @@ from .valuation.sensitivity import analyse_market, reference_curves
 DEFAULT_REFERENCE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "reference_ann.json"
 LOGGER = logging.getLogger(__name__)
 MAX_DEALS = 10_000
+PaymentPeriod = Literal["before", "after"]
+DealId = Annotated[int, ApiPath(ge=1, le=2**63 - 1)]
 
 
 class PortfolioParameters(BaseModel):
@@ -190,9 +194,46 @@ def create_app() -> FastAPI:
         return get_run(run_id)
 
     @app.get("/api/case1/runs/{run_id}/deals")
-    def deals(run_id: str, offset: int = Query(0, ge=0, le=MAX_DEALS), limit: int = Query(50, ge=1, le=100)):
+    def deals(run_id: str, offset: int = Query(0, ge=0, le=MAX_DEALS), limit: int = Query(50, ge=1, le=100),
+              deal_id: int | None = Query(None, ge=1, le=2**63 - 1)):
         run = get_run(run_id, completed=True)
+        if deal_id is not None:
+            item = app.state.store.deal_summary(run_id, deal_id)
+            return {"total": int(item is not None), "items": [item] if item and not offset else []}
         return {"total": run["parameters"]["count"], "items": app.state.store.deals(run_id, offset, limit)}
+
+    @app.get("/api/case1/runs/{run_id}/payment-overview")
+    def payment_overview(run_id: str, period: PaymentPeriod = "after"):
+        run = get_run(run_id, completed=True)
+        return app.state.store.payment_overview(run, period)
+
+    @app.get("/api/case1/runs/{run_id}/deals/{deal_id}/payments")
+    def deal_payments(run_id: str, deal_id: DealId, period: PaymentPeriod = "after",
+                      offset: int = Query(0, ge=0, le=2**63 - 1), limit: int = Query(50, ge=1, le=50)):
+        get_run(run_id, completed=True)
+        row = app.state.store.deal_payments(run_id, deal_id, period, offset, limit)
+        if row is None:
+            raise HTTPException(404, "Сделка не найдена.")
+        return row
+
+    @app.get("/api/case1/runs/{run_id}/deals/{deal_id}/payments.csv", response_class=Response)
+    def download_payments(run_id: str, deal_id: DealId, period: PaymentPeriod = "after"):
+        run = get_run(run_id, completed=True)
+        page = app.state.store.deal_payments(run_id, deal_id, period, 0, None)
+        if page is None or page["closed"]:
+            raise HTTPException(404, "График платежей не найден.")
+        filename = f"payments-{deal_id}-{run['parameters'][f'{period}_date']}.csv"
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, delimiter=";")
+        currency = page["currency"]
+        writer.writerow(("Дата платежа", f"Тело долга, {currency}", f"Проценты, {currency}",
+                         f"Платёж, {currency}", f"Остаток, {currency}"))
+        for payment in page["items"]:
+            day = date.fromisoformat(payment["date"]).strftime("%d.%m.%Y")
+            writer.writerow((day, *(payment[key].replace(".", ",")
+                                    for key in ("principal", "interest", "cashflow", "balance"))))
+        return Response(output.getvalue().encode("utf-8-sig"), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
     @app.get("/api/case1/runs/{run_id}/deals/{deal_id}")
     def deal(run_id: str, deal_id: int):
