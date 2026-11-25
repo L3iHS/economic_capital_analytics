@@ -101,6 +101,23 @@
   height: 165px;
 }
 
+.monthlyChart {
+  height: 260px;
+}
+
+.search {
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+.download {
+  align-self: end;
+  min-height: 40px;
+  padding: 7px 0;
+  color: var(--color-text);
+  text-underline-offset: 3px;
+}
+
 .tableScroll {
   overflow: auto;
   max-height: 28rem;
@@ -126,6 +143,13 @@
 
 .tableScroll th:first-child {
   text-align: left;
+}
+
+.paymentRows thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-background);
+  box-shadow: 0 1px var(--color-rule);
 }
 
 .dealLink {

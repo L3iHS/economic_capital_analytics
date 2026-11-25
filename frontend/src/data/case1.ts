@@ -72,17 +72,41 @@ export interface DealPage {
   items: Deal[];
 }
 
-export interface Schedule {
-  payments: {
-    date: string; principal: string; interest: string; cashflow: string; balance: string;
+export type PaymentPeriod = 'before' | 'after';
+
+export interface Payment {
+  date: string;
+  principal: string;
+  interest: string;
+  cashflow: string;
+  balance: string;
+}
+
+export interface DealPaymentPage {
+  summary: Deal;
+  closed: boolean;
+  currency: string | null;
+  total: number;
+  items: Payment[];
+}
+
+export interface PaymentTotals {
+  principal: string;
+  interest: string;
+  cashflow: string;
+  payment_count: number;
+}
+
+export interface PortfolioPaymentOverview {
+  report_date: string;
+  currencies: {
+    currency: string;
+    months: (PaymentTotals & { month: string })[];
+    later: PaymentTotals;
   }[];
 }
 
-export interface DealDetails {
-  summary: Deal;
-  payments: { before: Schedule; after: Schedule | null };
-}
-
+export const portfolioRunKey = 'case1-portfolio-run';
 export const runPath = (id: string) => `/api/case1/runs/${encodeURIComponent(id)}`;
 
 export async function requestCase1<T>(path: string, signal: AbortSignal, parameters?: object): Promise<T> {

@@ -1,151 +1,35 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { creditPortfolio, requestCase1, runPath } from './data/case1';
-import type { Change, DealDetails, DealPage, Parameters, PortfolioOptions, Run, Schedule } from './data/case1';
-import { formatDate, formatRub, formatSignedRub } from './domain/sensitivity';
+import { creditPortfolio, portfolioRunKey, requestCase1, runPath } from './data/case1';
+import type { DealPage, Parameters, PortfolioOptions, Run } from './data/case1';
+import { case1Error, useCase1Resource } from './data/useCase1Resource';
+import { availableEffects, rub, signedRub } from './domain/portfolio';
+import { formatDate } from './domain/sensitivity';
+import PortfolioPayments from './PortfolioPayments';
+import { DealTable, Effects, LoadError } from './PortfolioTables';
 import PortfolioSettings, { CompositionLine } from './PortfolioSettings';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
 
 const DeltaBarChart = lazy(() => import('./components/DeltaBarChart'));
-const runKey = 'case1-portfolio-run';
-const pageSize = 50;
-const rub = (value: string) => `${formatRub(Number(value))} ₽`;
-const signedRub = (value: string) => `${formatSignedRub(Number(value))} ₽`;
-const effects = [
-  ['settled_payments_effect', 'Погашенные платежи'],
-  ['time_effect', 'Течение времени'],
-  ['recalculation_effect', 'Пересчёт графика'],
-  ['curve_effect', 'Изменение кривой'],
-] as const;
 
-const availableEffects = (change: Change, market: boolean) =>
-  effects.filter(([key]) => key !== 'curve_effect' || (market && change[key] !== undefined));
+type OpenDeals = (runId: string, scenario: string, dealId?: string) => void;
 
-function message(error: unknown) {
-  return error instanceof Error ? error.message : 'Не удалось связаться с сервисом расчёта.';
-}
-
-function Effects({ change, market }: { change: Change; market: boolean }) {
-  return <dl className={p.metrics}>
-    {availableEffects(change, market).map(([key, label]) =>
-      <div key={key}><dt>{label}</dt><dd>{signedRub(change[key] ?? '0')}</dd></div>)}
-  </dl>;
-}
-
-function PaymentTable({ schedule, date }: { schedule: Schedule | null; date: string }) {
-  if (!schedule) return <p>На {formatDate(date)} сделка закрыта.</p>;
-  return <div className={p.tableScroll} role="region" aria-label={`Платежи на ${formatDate(date)}`} tabIndex={0}>
-    <table>
-      <caption>График на {formatDate(date)}</caption>
-      <thead><tr>
-        <th scope="col">Дата платежа</th><th scope="col">Тело</th><th scope="col">Проценты</th>
-        <th scope="col">Платёж</th><th scope="col">Остаток</th>
-      </tr></thead>
-      <tbody>{schedule.payments.map((payment, index) => <tr key={`${payment.date}-${index}`}>
-        <th scope="row">{formatDate(payment.date)}</th>
-        <td>{rub(payment.principal)}</td><td>{rub(payment.interest)}</td>
-        <td>{rub(payment.cashflow)}</td><td>{rub(payment.balance)}</td>
-      </tr>)}</tbody>
-    </table>
-  </div>;
-}
-
-function DealSchedule({ run, id, scenario, onClose }: { run: Run; id: string; scenario: string; onClose: () => void }) {
-  const heading = useId();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const [details, setDetails] = useState<DealDetails>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    requestCase1<DealDetails>(`${runPath(run.id)}/deals/${encodeURIComponent(id)}`, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setDetails(result); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setError(message(error)); });
-    return () => controller.abort();
-  }, [run.id, id]);
-
-  return <section className={p.panel} aria-labelledby={heading}>
+function DealPreview({ run, scenario, onOpenDeals }: { run: Run; scenario: string; onOpenDeals: OpenDeals }) {
+  const { data, error, retry } = useCase1Resource<DealPage>(`${runPath(run.id)}/deals?limit=5`);
+  return <section className={p.panel} aria-labelledby="portfolio-deal-preview">
     <div className={p.actions}>
-      <h2 className={s.sectionTitle} id={heading} ref={headingRef} tabIndex={-1}>Сделка №{id}</h2>
-      <button className={s.retryButton} type="button" onClick={onClose}>Закрыть график</button>
+      <h2 className={s.sectionTitle} id="portfolio-deal-preview">Сделки</h2>
+      <button className={s.retryButton} type="button" onClick={() => onOpenDeals(run.id, scenario)}>Все сделки</button>
     </div>
-    {error ? <p role="alert">{error}</p> : details ? <>
-      <Effects change={details.summary.scenarios?.[scenario] ?? details.summary} market={Boolean(run.summary?.market)} />
-      <PaymentTable schedule={details.payments.before} date={run.parameters.before_date} />
-      <PaymentTable schedule={details.payments.after} date={run.parameters.after_date} />
-    </> : <p role="status">Загрузка графика…</p>}
+    {error && <LoadError error={error} retry={retry} />}
+    {!data && !error && <p role="status">Загрузка сделок…</p>}
+    {data && <DealTable deals={data.items} scenario={scenario}
+      onSelect={(dealId) => onOpenDeals(run.id, scenario, dealId)} />}
   </section>;
 }
 
-function Deals({ run, scenario, offset, setOffset }: {
-  run: Run; scenario: string; offset: number; setOffset: (value: number) => void;
-}) {
-  const [page, setPage] = useState<DealPage>();
-  const [error, setError] = useState('');
-  const [selected, setSelected] = useState<string>();
-  const [retry, setRetry] = useState(0);
-  const opener = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    requestCase1<DealPage>(`${runPath(run.id)}/deals?offset=${offset}&limit=${pageSize}`, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setPage(result); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setError(message(error)); });
-    return () => controller.abort();
-  }, [run.id, offset, retry]);
-
-  return <>
-    <section className={p.panel} aria-label="Сделки портфеля">
-      <h2 className={s.sectionTitle}>Сделки</h2>
-      {error && <p role="alert">{error} <button className={s.retryButton} onClick={() => {
-        setError(''); setRetry((value) => value + 1);
-      }}>Повторить загрузку</button></p>}
-      {!page && !error && <p role="status">Загрузка сделок…</p>}
-      {page && <>
-        <div className={p.tableScroll} role="region" aria-label="Список сделок" tabIndex={0}>
-          <table>
-            <thead><tr>
-              <th scope="col">Сделка</th><th scope="col">PV до</th><th scope="col">PV после</th>
-              <th scope="col">ΔPV</th><th scope="col">Остаток после</th>
-            </tr></thead>
-            <tbody>{page.items.map((deal) => {
-              const change = deal.scenarios?.[scenario] ?? deal;
-              return <tr key={deal.deal_id}>
-              <th scope="row"><button className={p.dealLink} type="button" aria-expanded={selected === deal.deal_id}
-                onClick={(event) => {
-                  opener.current = event.currentTarget;
-                  setSelected(selected === deal.deal_id ? undefined : deal.deal_id);
-                }}>
-                №{deal.deal_id}<span className={s.srOnly}> · график платежей</span>
-              </button></th>
-              <td>{rub(change.pv_before)}</td><td>{rub(change.pv_after)}</td>
-              <td>{signedRub(change.delta_pv)}</td><td>{rub(deal.principal_after)}</td>
-            </tr>;
-            })}</tbody>
-          </table>
-        </div>
-        <div className={p.actions} aria-label="Страницы списка сделок">
-          <span>{offset + 1}–{offset + page.items.length} из {page.total}</span>
-          <button className={s.retryButton} disabled={offset === 0} onClick={() => setOffset(offset - pageSize)}>
-            Предыдущая
-          </button>
-          <button className={s.retryButton} disabled={offset + pageSize >= page.total}
-            onClick={() => setOffset(offset + pageSize)}>Следующая</button>
-        </div>
-      </>}
-    </section>
-    {selected && <DealSchedule key={selected} run={run} id={selected} scenario={scenario} onClose={() => {
-      setSelected(undefined);
-      opener.current?.focus();
-    }} />}
-  </>;
-}
-
-function Result({ run }: { run: Run }) {
-  const [offset, setOffset] = useState(0);
+function Result({ run, onOpenDeals }: { run: Run; onOpenDeals: OpenDeals }) {
   const [scenario, setScenario] = useState('moex-base');
   const summary = run.summary!;
   const change = summary.scenarios?.[scenario] ?? summary.portfolio;
@@ -201,18 +85,19 @@ function Result({ run }: { run: Run }) {
         </table>
       </div>
     </section>}
-    <Deals key={offset} run={run} scenario={scenario} offset={offset} setOffset={setOffset} />
+    <PortfolioPayments run={run} />
+    <DealPreview run={run} scenario={scenario} onOpenDeals={onOpenDeals} />
   </>;
 }
 
 const defaults = { count: '12', before_date: '2022-08-31', after_date: '2022-09-30', seed: '42', percent: '10' };
 
-export default function SyntheticPortfolio() {
+export default function SyntheticPortfolio({ onOpenDeals }: { onOpenDeals: OpenDeals }) {
   const [form, setForm] = useState(defaults);
   const [portfolio, setPortfolio] = useState<PortfolioOptions>(creditPortfolio);
   const [settingsKey, setSettingsKey] = useState(0);
   const [valuation, setValuation] = useState<'team2' | 'flat'>('team2');
-  const [id, setId] = useState(() => sessionStorage.getItem(runKey));
+  const [id, setId] = useState(() => sessionStorage.getItem(portfolioRunKey));
   const [run, setRun] = useState<Run>();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -240,7 +125,7 @@ export default function SyntheticPortfolio() {
         }
         if (next.status === 'running') timer = window.setTimeout(() => { void poll(runId); }, 800);
       } catch (error) {
-        if (!controller.signal.aborted) setPollError(message(error));
+        if (!controller.signal.aborted) setPollError(case1Error(error));
       }
     }
     void poll(id);
@@ -266,12 +151,12 @@ export default function SyntheticPortfolio() {
     };
     try {
       const started = await requestCase1<{ id: string }>('/api/case1/runs', AbortSignal.timeout(15_000), parameters);
-      sessionStorage.setItem(runKey, started.id);
+      sessionStorage.setItem(portfolioRunKey, started.id);
       setRun(undefined);
       setPollError('');
       setId(started.id);
     } catch (error) {
-      setSubmitError(message(error));
+      setSubmitError(case1Error(error));
     } finally {
       setSubmitting(false);
     }
@@ -324,6 +209,6 @@ export default function SyntheticPortfolio() {
       </button>
     </div>}
     {run?.status === 'failed' && <p className={p.panel} role="alert">Расчёт завершился ошибкой. {run.error}</p>}
-    {run?.status === 'completed' && <Result key={run.id} run={run} />}
+    {run?.status === 'completed' && <Result key={run.id} run={run} onOpenDeals={onOpenDeals} />}
   </div>;
 }

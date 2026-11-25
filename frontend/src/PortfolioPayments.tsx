@@ -1,0 +1,63 @@
+import { lazy, Suspense, useState } from 'react';
+import { runPath } from './data/case1';
+import type { PaymentPeriod, PaymentTotals, PortfolioPaymentOverview, Run } from './data/case1';
+import { useCase1Resource } from './data/useCase1Resource';
+import { currencyAmount } from './domain/portfolio';
+import { formatDate } from './domain/sensitivity';
+import { LoadError, ReportDateSelect } from './PortfolioTables';
+import s from './App.module.css';
+import p from './SyntheticPortfolio.module.css';
+
+const MonthlyPaymentsChart = lazy(() => import('./components/MonthlyPaymentsChart'));
+const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+function TotalsRow({ label, totals, currency }: { label: string; totals: PaymentTotals; currency: string }) {
+  return <tr>
+    <th scope="row">{label}</th>
+    <td>{currencyAmount(totals.principal, currency)}</td>
+    <td>{currencyAmount(totals.interest, currency)}</td>
+    <td>{currencyAmount(totals.cashflow, currency)}</td>
+  </tr>;
+}
+
+export default function PortfolioPayments({ run }: { run: Run }) {
+  const [period, setPeriod] = useState<PaymentPeriod>('after');
+  const [selectedCurrency, setCurrency] = useState<string>();
+  const { data, error, retry } = useCase1Resource<PortfolioPaymentOverview>(
+    `${runPath(run.id)}/payment-overview?period=${period}`,
+  );
+  const overview = data?.currencies.find((item) => item.currency === selectedCurrency) ?? data?.currencies[0];
+  const months = overview?.months.map(({ month }) => monthFormat.format(new Date(`${month}-01T00:00:00Z`)));
+  const hasPayments = overview && (overview.later.payment_count > 0 || overview.months.some((month) => month.payment_count));
+
+  return <section className={p.panel} aria-labelledby="portfolio-payments" aria-busy={!data && !error}>
+    <h2 className={s.sectionTitle} id="portfolio-payments">Платежи портфеля</h2>
+    <div className={p.fieldsRow}>
+      <ReportDateSelect run={run} period={period} onChange={setPeriod} />
+      {data && overview && data.currencies.length > 1 && <label>Валюта
+        <select value={overview.currency} onChange={(event) => setCurrency(event.target.value)}>
+          {data.currencies.map(({ currency }) => <option key={currency}>{currency}</option>)}
+        </select>
+      </label>}
+    </div>
+    {error && <LoadError error={error} retry={retry} />}
+    {!data && !error && <p role="status">Загрузка сводки платежей…</p>}
+    {data && overview && months && (hasPayments ? <>
+      <p className={p.subtle}>Платежи после {formatDate(data.report_date)} по месяцам. «Далее» включает все последующие платежи.</p>
+      {overview.months.some((month) => month.payment_count) && <div className={p.monthlyChart}>
+        <Suspense><MonthlyPaymentsChart months={months} currency={overview.currency}
+          principal={overview.months.map((month) => Number(month.principal))}
+          interest={overview.months.map((month) => Number(month.interest))} /></Suspense>
+      </div>}
+      <div className={p.tableScroll} role="region" aria-label="Помесячная сводка платежей" tabIndex={0}>
+        <table>
+          <thead><tr><th scope="col">Период</th><th scope="col">Тело долга</th>
+            <th scope="col">Проценты</th><th scope="col">Всего</th></tr></thead>
+          <tbody>{overview.months.map((month, index) => <TotalsRow key={month.month} label={months[index] ?? month.month}
+            totals={month} currency={overview.currency} />)}
+          <TotalsRow label="Далее" totals={overview.later} currency={overview.currency} /></tbody>
+        </table>
+      </div>
+    </> : <p>На эту отчётную дату будущих платежей нет.</p>)}
+  </section>;
+}
