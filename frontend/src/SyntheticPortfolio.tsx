@@ -131,7 +131,7 @@ export default function SyntheticPortfolio({ onOpenRun }: { onOpenRun: (id: stri
     {run?.status === 'completed' && <section className={p.panel}>
       <div className={p.actions}>
         <span role="status">Расчёт готов</span>
-        <button className={p.submit} onClick={() => onOpenRun(run.id)}>Открыть в динамике NPV</button>
+        <button className={p.submit} onClick={() => onOpenRun(run.id)}>Открыть динамику портфеля</button>
       </div>
     </section>}
   </div>;

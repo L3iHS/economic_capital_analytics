@@ -22,11 +22,12 @@ export default function PortfolioHistoryChart({ points, metric, currency }: {
     points[Math.round(index * (points.length - 1) / Math.max(1, count - 1))]!.date);
   const layout: Partial<Layout> = {
     autosize: true, paper_bgcolor: theme.background, plot_bgcolor: theme.background,
+    separators: ', ',
     font: { family: theme.font, color: theme.secondary, size: 12 },
     margin: { l: 45, r: 16, t: 15, b: 42 }, hovermode: 'closest', dragmode: false,
     xaxis: { type: 'date', tickmode: 'array', tickvals: ticks, ticktext: ticks.map(formatDate),
       automargin: true, fixedrange: true, showgrid: false },
-    yaxis: { automargin: true, fixedrange: true, gridcolor: theme.grid,
+    yaxis: { automargin: true, fixedrange: true, gridcolor: theme.grid, tickformat: ',~f',
       title: { text: currency === 'RUB' ? '₽' : currency } },
     showlegend: false,
   };

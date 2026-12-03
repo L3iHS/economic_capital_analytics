@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { dynamicsHash, runPath } from './data/case1';
 import type { PortfolioHistoryData, RecentRuns, Run } from './data/case1';
 import { useCase1Resource } from './data/useCase1Resource';
@@ -10,9 +11,35 @@ import { LoadError } from './PortfolioTables';
 import PortfolioUpload from './PortfolioUpload';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import layout from './PortfolioDynamics.module.css';
 
 const archiveSize = 25;
 const statuses = { running: 'Выполняется', failed: 'Ошибка', completed: 'Готов' };
+const resultSections = [
+  ['portfolio-effects', 'Причины'], ['portfolio-payments', 'Платежи'], ['portfolio-deal-preview', 'Сделки'],
+] as const;
+
+function openUpload() {
+  const panel = document.querySelector<HTMLDetailsElement>('#portfolio-upload');
+  if (!panel) return;
+  panel.open = true;
+  panel.querySelector('summary')?.focus();
+  panel.scrollIntoView({ block: 'start' });
+}
+
+function SectionNavigation({ history, result }: { history: boolean; result: boolean }) {
+  const sections: (readonly [string, string])[] = [];
+  if (history) sections.push(['portfolio-history', 'История']);
+  if (result) sections.push(...resultSections);
+  sections.push(['portfolio-data', 'Данные']);
+  return <nav className={layout.sectionNav} aria-label="Витрины портфеля">
+    {sections.map(([id, label]) => <button key={id} type="button" onClick={() => {
+      const target = document.getElementById(id);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'start' });
+    }}>{label}</button>)}
+  </nav>;
+}
 
 function RunArchive({ selected, revision }: { selected?: string; revision?: string }) {
   const [page, setPage] = useState(0);
@@ -84,37 +111,55 @@ export default function PortfolioDynamics({ runId, portfolio, scenario, onOpenDe
   const revision = run && run.status !== 'running' ? run.id : undefined;
   const history = useCase1Resource<PortfolioHistoryData>(historyPath, revision);
   const historyData = history.data ?? (history.previous?.path === historyPath ? history.previous.data : undefined);
-  const runSeries = run?.summary?.history_series
-    ?? (run?.parameters.input === 'uploaded' ? run.parameters.series : undefined);
-  const hasHistory = Boolean(historyData?.series.some((item) => item.id === runSeries));
   const busy = run?.status === 'running' || Boolean(id && !run && !error);
+  const complete = run?.status === 'completed' && Boolean(run.summary);
+  const empty = !id && !profile && Boolean(latest.data) && historyData?.portfolios.length === 0;
+  const navigation = <SectionNavigation history={complete || Boolean(historyData?.portfolios.length)} result={complete} />;
+
+  function renderHistory(fallback?: ReactNode) {
+    return <>
+      {history.error && <LoadError error={history.error} retry={history.retry} />}
+      <PortfolioHistory key={`${profile ?? ''}:${id ?? ''}:${scenario ?? ''}`}
+        history={historyData} portfolio={profile} run={run} initialScenario={scenario} busy={busy} fallback={fallback}
+        onCompare={(comparison, selectedProfile, selectedScenario) => {
+          setRequestedRun(comparison);
+          const target = dynamicsHash(comparison, selectedProfile, selectedScenario);
+          if (run?.id === comparison) document.getElementById('portfolio-comparison')?.focus();
+          if (window.location.hash !== target) window.location.hash = target;
+        }} />
+    </>;
+  }
 
   return <div className={p.layout}>
-    <h1 className={s.title}>Динамика NPV</h1>
-    {history.error && <LoadError error={history.error} retry={history.retry} />}
-    {historyData && <PortfolioHistory key={`${profile ?? ''}:${id ?? ''}:${scenario ?? ''}`}
-      history={historyData} portfolio={profile} run={run} initialScenario={scenario} busy={busy}
-      onCompare={(id, selectedProfile, selectedScenario) => {
-        setRequestedRun(id);
-        const target = dynamicsHash(id, selectedProfile, selectedScenario);
-        if (run?.id === id) document.getElementById('portfolio-comparison')?.focus();
-        if (window.location.hash !== target) window.location.hash = target;
-      }} />}
+    <div className={layout.pageHeader}>
+      <h1 className={s.title}>Динамика портфеля</h1>
+      {!empty && <button type="button" className={s.retryButton} onClick={openUpload}>Загрузить срезы</button>}
+    </div>
     {latest.error && <LoadError error={latest.error} retry={latest.retry} />}
     {error && <LoadError error={error} retry={retry} />}
     {!error && id && !run && <p role="status">Загрузка расчёта…</p>}
-    {!id && !profile && latest.data && !historyData?.portfolios.length && <section className={p.panel}>
+    {!id && !historyData && !history.error && !latest.error && <p role="status">Загрузка портфелей…</p>}
+    {empty && <section className={p.panel}>
+      <h2 className={s.sectionTitle}>Нет данных для сравнения</h2>
       <p>Загрузите два отчётных среза или подготовьте данные в генераторе, чтобы сравнить оценку портфеля по датам.</p>
-      <a className={p.download} href="#portfolio">Открыть генератор портфеля</a>
+      <div className={p.actions}>
+        <button type="button" className={p.submit} onClick={openUpload}>Загрузить срезы</button>
+        <a className={p.download} href="#portfolio">Открыть генератор</a>
+      </div>
     </section>}
-    <PortfolioUpload key={profile} portfolio={profile} busy={busy} onStart={(newId, uploadedProfile) => {
-      window.location.hash = dynamicsHash(newId, uploadedProfile);
-    }} />
-    {run && <div id="portfolio-comparison" className={p.layout} tabIndex={-1}>
-      {run.status !== 'completed' && <CalculationStatus run={run} />}
-      {run.status === 'completed' && run.summary && <PortfolioComparison
-        key={`${run.id}:${scenario ?? ''}`} run={run} initialScenario={scenario} hasHistory={hasHistory} onOpenDeals={onOpenDeals} />}
-    </div>}
-    <RunArchive selected={id} revision={revision} />
+    {run && complete ? <PortfolioComparison key={`${run.id}:${scenario ?? ''}`} run={run} initialScenario={scenario}
+      renderHistory={renderHistory} navigation={navigation} onOpenDeals={onOpenDeals} /> : <>
+      {run && run.status !== 'completed' && <div id="portfolio-comparison" tabIndex={-1}><CalculationStatus run={run} /></div>}
+      {navigation}
+      {renderHistory()}
+    </>}
+    <section className={layout.dataSection} aria-labelledby="portfolio-data">
+      <h2 className={s.sectionTitle} id="portfolio-data" tabIndex={-1}>Данные и расчёты</h2>
+      <PortfolioUpload key={profile} portfolio={profile} busy={busy} onStart={(newId, uploadedProfile) => {
+        setRequestedRun(newId);
+        window.location.hash = dynamicsHash(newId, uploadedProfile);
+      }} />
+      <RunArchive selected={id} revision={revision} />
+    </section>
   </div>;
 }

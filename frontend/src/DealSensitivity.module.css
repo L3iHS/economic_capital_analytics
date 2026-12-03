@@ -13,12 +13,6 @@
   height: clamp(330px, calc(100dvh - 420px), 440px);
 }
 
-.curveWorkspace {
-  display: grid;
-  grid-template-columns: minmax(0, 65fr) minmax(300px, 35fr);
-  align-items: start;
-}
-
 .curveChart {
   height: clamp(300px, 34vw, 380px);
 }
@@ -123,8 +117,10 @@
 
 .detail {
   margin-top: 18px;
-  padding: 16px 0 0;
-  border-top: 1px solid var(--color-rule);
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-surface);
 }
 
 .detailHeader {
@@ -164,6 +160,11 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   gap: 28px;
   margin-top: 14px;
+}
+
+.detailTableViewport {
+  min-width: 0;
+  overflow: auto;
 }
 
 .compareTable {
@@ -228,6 +229,7 @@
 .groupChart {
   position: relative;
   height: 230px;
+  overflow: clip;
 }
 
 .groupChart > * {
@@ -244,9 +246,6 @@
 }
 
 @media (max-width: 1100px) {
-  .curveWorkspace {
-    grid-template-columns: minmax(0, 1.65fr) minmax(270px, 1fr);
-  }
   .detailTables, .curveDetail {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -259,10 +258,6 @@
   }
   .selectionControls > label {
     min-width: min(100%, 165px);
-  }
-  .curveWorkspace {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 22px;
   }
   .tallChart {
     height: clamp(360px, 95vw, 440px);

@@ -49,7 +49,7 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
     }
   }
 
-  return <details className={p.panel}>
+  return <details className={p.panel} id="portfolio-upload">
     <summary className={p.sectionToggle}>Загрузить отчётные срезы</summary>
     <form onSubmit={(event) => { void submit(event); }}>
       <fieldset className={p.fields} disabled={busy || submitting}>

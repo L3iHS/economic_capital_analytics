@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
+import type { ReactNode } from 'react';
 import { dynamicsHash, requestCase1 } from './data/case1';
 import { factorAnalysisHash } from './data/dnpvAnalysis';
 import type { HistorySeries, PortfolioHistoryData, Run } from './data/case1';
@@ -7,6 +8,7 @@ import { currencyAmount } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import layout from './PortfolioDynamics.module.css';
 
 const HistoryChart = lazy(() => import('./components/PortfolioHistoryChart'));
 
@@ -17,8 +19,9 @@ function seriesLabel(series: HistorySeries) {
 
 type OpenComparison = (id: string, portfolio: string, scenario: string) => void;
 
-function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, onCompare }: {
+function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, filters, onCompare }: {
   series: HistorySeries; portfolio: string; selectedRun?: Run; initialScenario?: string; busy: boolean;
+  filters: ReactNode;
   onCompare: OpenComparison;
 }) {
   const { points } = series;
@@ -62,38 +65,48 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
   }
 
   return <>
-    <div className={p.fieldsRow}>
-      <label>Показатель
-        <select aria-label="Показатель" value={scenario} onChange={(event) => setScenario(event.target.value)}>
-          <option value="">PV будущих потоков, база</option>
-          {scenarios.map(([id, label]) => <option key={id} value={id}>dNPV · {label}</option>)}
-        </select>
-      </label>
+    <div className={layout.historyGrid}>
+      <form className={layout.historyControls} onSubmit={(event) => { event.preventDefault(); void compare(); }}>
+        {filters}
+        <div className={p.fieldsRow}>
+          <label>Показатель
+            <select aria-label="Показатель" value={scenario} onChange={(event) => setScenario(event.target.value)}>
+              <option value="">PV будущих потоков, база</option>
+              {scenarios.map(([id, label]) => <option key={id} value={id}>dNPV · {label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className={`${p.fieldsRow} ${layout.historyDates}`}>
+          <label>Первая дата
+            <select aria-label="Первая дата" value={first} onChange={(event) => { setFirst(event.target.value); setError(''); }}>
+              {points.map(({ report_date: day }) => <option key={day} value={day}>{formatDate(day)}</option>)}
+            </select>
+          </label>
+          <label>Вторая дата
+            <select aria-label="Вторая дата" value={second} onChange={(event) => { setSecond(event.target.value); setError(''); }}>
+              {points.map(({ report_date: day }) => <option key={day} value={day}>{formatDate(day)}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className={p.actions}>
+          <button className={p.submit} disabled={busy || submitting || first >= second}>
+            {submitting ? 'Запускаем сравнение…' : 'Сравнить даты'}
+          </button>
+          {scenario && first < second && <a className={p.download}
+            href={factorAnalysisHash(portfolio, series.id, scenario, first, second)}>Объяснить изменение dNPV</a>}
+        </div>
+        {first >= second && <p className={layout.context}>Выберите вторую дату позже первой.</p>}
+        {error && <p role="alert">{error}</p>}
+      </form>
+      <div className={layout.historyVisual}>
+        <h3 className={layout.chartTitle}>{scenario ? `dNPV · ${series.scenarios[scenario]}` : metric}</h3>
+        <div className={p.historyChart}>
+          <Suspense fallback={<p role="status">Загрузка графика…</p>}>
+            <HistoryChart points={values} metric={metric} currency={series.currency} />
+          </Suspense>
+        </div>
+      </div>
     </div>
-    <div className={p.historyChart}>
-      <Suspense fallback={<p role="status">Загрузка графика…</p>}>
-        <HistoryChart points={values} metric={metric} currency={series.currency} />
-      </Suspense>
-    </div>
-    <form className={`${p.fieldsRow} ${p.search}`} onSubmit={(event) => { event.preventDefault(); void compare(); }}>
-      <label>Первая дата
-        <select aria-label="Первая дата" value={first} onChange={(event) => { setFirst(event.target.value); setError(''); }}>
-          {points.map(({ report_date: day }) => <option key={day} value={day}>{formatDate(day)}</option>)}
-        </select>
-      </label>
-      <label>Вторая дата
-        <select aria-label="Вторая дата" value={second} onChange={(event) => { setSecond(event.target.value); setError(''); }}>
-          {points.map(({ report_date: day }) => <option key={day} value={day}>{formatDate(day)}</option>)}
-        </select>
-      </label>
-      <button className={p.submit} disabled={busy || submitting || first >= second}>
-        {submitting ? 'Запускаем сравнение…' : 'Сравнить даты'}
-      </button>
-      {scenario && first < second && <a className={p.download}
-        href={factorAnalysisHash(portfolio, series.id, scenario, first, second)}>Факторный анализ dNPV</a>}
-    </form>
-    {first >= second && <p className={p.subtle}>Выберите вторую дату позже первой.</p>}
-    {error && <p role="alert">{error}</p>}
     <details>
       <summary className={p.sectionToggle}>Оценки по датам</summary>
       <div className={p.tableScroll} role="region" aria-label="Оценки по отчётным датам" tabIndex={0}>
@@ -113,21 +126,21 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
   </>;
 }
 
-export default function PortfolioHistory({ history, portfolio, run, initialScenario, busy, onCompare }: {
-  history: PortfolioHistoryData; portfolio?: string; run?: Run; initialScenario?: string; busy: boolean;
+export default function PortfolioHistory({ history, portfolio, run, initialScenario, busy, fallback, onCompare }: {
+  history?: PortfolioHistoryData; portfolio?: string; run?: Run; initialScenario?: string; busy: boolean; fallback?: ReactNode;
   onCompare: OpenComparison;
 }) {
   const [seriesId, setSeriesId] = useState('');
   const runSeries = run?.summary?.history_series
     ?? (run?.parameters.input === 'uploaded' ? run.parameters.series : undefined);
-  const series = history.series.find(({ id }) => id === seriesId)
-    ?? history.series.find((item) => item.id === runSeries)
-    ?? history.series[0];
-  const portfolios = portfolio && !history.portfolios.includes(portfolio) ? [...history.portfolios, portfolio] : history.portfolios;
-  if (!portfolios.length) return null;
-  return <section className={p.panel} aria-labelledby="portfolio-history">
-    <h2 id="portfolio-history" className={s.sectionTitle}>История портфеля</h2>
-    <div className={`${p.fieldsRow} ${p.historyFilters}`}>
+  const series = history?.series.find(({ id }) => id === seriesId)
+    ?? history?.series.find((item) => item.id === runSeries)
+    ?? history?.series[0];
+  const available = history?.portfolios ?? [];
+  const portfolios = portfolio && history && !available.includes(portfolio) ? [...available, portfolio] : available;
+  const hasSeries = Boolean(series && portfolio);
+  if (!portfolios.length && !fallback) return null;
+  const filters = portfolios.length > 0 && <div className={p.fieldsRow}>
       <label>Портфель
         <select aria-label="Портфель" value={portfolio ?? ''} onChange={(event) => {
           window.location.hash = dynamicsHash(undefined, event.target.value);
@@ -138,13 +151,22 @@ export default function PortfolioHistory({ history, portfolio, run, initialScena
       </label>
       {series && <label>Кривые и сценарии
         <select value={series.id} onChange={(event) => setSeriesId(event.target.value)}>
-          {history.series.map((item) => <option key={item.id} value={item.id}>{seriesLabel(item)}</option>)}
+          {history?.series.map((item) => <option key={item.id} value={item.id}>{seriesLabel(item)}</option>)}
         </select>
       </label>}
-    </div>
-    {portfolio && !series && <p className={p.subtle}>Для этого портфеля пока нет рассчитанных срезов.</p>}
-    {series && portfolio && <SeriesHistory key={series.id} series={series} portfolio={portfolio}
+    </div>;
+  return <section className={p.panel} aria-labelledby="portfolio-history">
+    <h2 id="portfolio-history" tabIndex={-1} className={s.sectionTitle}>
+      {hasSeries || !fallback ? 'История и сравнение дат' : 'Сравнение двух дат'}
+    </h2>
+    {series && portfolio ? <SeriesHistory key={series.id} series={series} portfolio={portfolio} filters={filters}
       selectedRun={series.id === runSeries ? run : undefined} initialScenario={initialScenario}
-      busy={busy} onCompare={onCompare} />}
+      busy={busy} onCompare={onCompare} /> : <div className={fallback && portfolios.length ? layout.historyGrid : layout.historyControls}>
+      {portfolios.length > 0 && <div className={layout.historyControls}>
+        {filters}
+        {portfolio && !series && <p className={layout.context}>Для этого портфеля пока нет рассчитанной истории.</p>}
+      </div>}
+      {fallback && <div className={layout.historyVisual}><h3 className={layout.chartTitle}>PV будущих потоков</h3>{fallback}</div>}
+    </div>}
   </section>;
 }

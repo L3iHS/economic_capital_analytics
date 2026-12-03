@@ -22,7 +22,7 @@ export function plotTheme() {
     text: themeValue('--color-text', '#ECE7DF'),
     secondary: themeValue('--color-secondary', '#B9B3AB'),
     grid: themeValue('--color-rule', '#4B4741'),
-    background: themeValue('--color-background', '#2B2927'),
+    background: themeValue('--color-surface', '#2C2926'),
     font: themeValue('--font-sans', 'Arial, sans-serif'),
     positive: themeValue('--color-positive', '#B2C0B4'),
     negative: themeValue('--color-negative', '#BFAAA4'),

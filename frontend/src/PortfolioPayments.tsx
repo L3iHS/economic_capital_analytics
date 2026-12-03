@@ -31,7 +31,7 @@ export default function PortfolioPayments({ run }: { run: Run }) {
   const hasPayments = overview && (overview.later.payment_count > 0 || overview.months.some((month) => month.payment_count));
 
   return <section className={p.panel} aria-labelledby="portfolio-payments" aria-busy={!data && !error}>
-    <h2 className={s.sectionTitle} id="portfolio-payments">Платежи портфеля</h2>
+    <h2 className={s.sectionTitle} id="portfolio-payments" tabIndex={-1}>Платежи портфеля</h2>
     <div className={p.fieldsRow}>
       <ReportDateSelect run={run} period={period} onChange={setPeriod} />
       {data && overview && data.currencies.length > 1 && <label>Валюта

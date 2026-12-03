@@ -5,15 +5,19 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 
-  --color-background: #2b2927;
-  --color-navigation: #252321;
-  --color-text: #ece7df;
-  --color-secondary: #b9b3ab;
-  --color-rule: #4b4741;
-  --color-positive: #b2c0b4;
-  --color-negative: #bfaaa4;
-  --color-residual: #8d8880;
-  --color-total: #d9d4cb;
+  --color-background: #211f1d;
+  --color-navigation: #262320;
+  --color-surface: #2c2926;
+  --color-text: #f1ece5;
+  --color-secondary: #c2b9af;
+  --color-rule: #514a42;
+  --color-control: #867a6d;
+  --color-accent: #e5ba87;
+  --color-positive: #accbaa;
+  --color-negative: #e7a392;
+  --color-residual: #aaa097;
+  --color-total: #ede1d2;
+  --dashboard-gap: 24px;
 
   --plot-background: var(--color-background);
   --plot-paper-background: var(--color-background);
@@ -29,7 +33,7 @@
 
   --font-sans:
     "Avenir Next", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
-  --font-data: Georgia, "Times New Roman", serif;
+  --font-data: var(--font-sans);
 }
 
 *,
@@ -80,7 +84,7 @@ select:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-total);
+  outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
 

@@ -154,7 +154,7 @@ export default function PortfolioDeals() {
       {run?.status === 'failed' && <p role="alert">Расчёт завершился ошибкой. {run.error}</p>}
       <div className={p.actions}>
         <a className={p.download} href={dynamicsHash(runId ?? undefined, params.get('portfolio') ?? undefined,
-          params.get('scenario') ?? undefined)}>К динамике NPV</a>
+          params.get('scenario') ?? undefined)}>К динамике портфеля</a>
         {run?.status === 'running' && <button className={s.retryButton} type="button" onClick={retry}>Проверить статус</button>}
       </div>
     </section>}

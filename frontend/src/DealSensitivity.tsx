@@ -60,31 +60,35 @@ function ScenarioDetail({ result, scenario, onClose }: {
       {scenario.warnings.map((line) => <p key={line} className={s.notice}>{line}</p>)}
     </div>
     <div className={d.detailTables}>
-      <table className={d.compareTable}>
-        <caption>Денежные потоки</caption>
-        <thead><tr><th scope="col">Показатель</th><th scope="col">Исходный график</th><th scope="col">Сценарий</th></tr></thead>
-        <tbody>{flowRows.map((row) => <tr key={row.key}>
-          <th scope="row">{row.label}</th>
-          <td>{row.format(result.deal.flows[row.key])}</td>
-          <td data-changed={result.deal.flows[row.key] !== scenario.flows[row.key]}>{row.format(scenario.flows[row.key])}</td>
-        </tr>)}</tbody>
-      </table>
-      <table className={d.compareTable}>
-        <caption>ΔPV на разных дисконт-факторах, ₽</caption>
-        <thead><tr><th scope="col">Кривая</th><th scope="col">ΔPV</th><th scope="col">через проценты</th><th scope="col">через тело</th>
-          {scenario.curve_interaction && <th scope="col">к эффекту на базовой кривой</th>}
-        </tr></thead>
-        <tbody>{result.curves.map((curve) => {
-          const delta = scenario.delta[curve.id]!;
-          return <tr key={curve.id}>
-            <th scope="row">{curve.name}</th>
-            <td data-kind={kindOf(delta.total)}>{formatSignedRub(delta.total)}</td>
-            <td>{formatSignedRub(delta.interest)}</td>
-            <td>{formatSignedRub(delta.principal)}</td>
-            {scenario.curve_interaction && <td>{formatSignedRub(scenario.curve_interaction[curve.id]!)}</td>}
-          </tr>;
-        })}</tbody>
-      </table>
+      <div className={d.detailTableViewport} role="region" aria-label="Сравнение денежных потоков" tabIndex={0}>
+        <table className={d.compareTable}>
+          <caption>Денежные потоки</caption>
+          <thead><tr><th scope="col">Показатель</th><th scope="col">Исходный график</th><th scope="col">Сценарий</th></tr></thead>
+          <tbody>{flowRows.map((row) => <tr key={row.key}>
+            <th scope="row">{row.label}</th>
+            <td>{row.format(result.deal.flows[row.key])}</td>
+            <td data-changed={result.deal.flows[row.key] !== scenario.flows[row.key]}>{row.format(scenario.flows[row.key])}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <div className={d.detailTableViewport} role="region" aria-label="Вклады по кривым" tabIndex={0}>
+        <table className={d.compareTable}>
+          <caption>ΔPV на разных дисконт-факторах, ₽</caption>
+          <thead><tr><th scope="col">Кривая</th><th scope="col">ΔPV</th><th scope="col">через проценты</th><th scope="col">через тело</th>
+            {scenario.curve_interaction && <th scope="col">к эффекту на базовой кривой</th>}
+          </tr></thead>
+          <tbody>{result.curves.map((curve) => {
+            const delta = scenario.delta[curve.id]!;
+            return <tr key={curve.id}>
+              <th scope="row">{curve.name}</th>
+              <td data-kind={kindOf(delta.total)}>{formatSignedRub(delta.total)}</td>
+              <td>{formatSignedRub(delta.interest)}</td>
+              <td>{formatSignedRub(delta.principal)}</td>
+              {scenario.curve_interaction && <td>{formatSignedRub(scenario.curve_interaction[curve.id]!)}</td>}
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
     </div>
   </section>;
 }
@@ -243,17 +247,17 @@ function DealSensitivityResult({ result, curveId, onCurveSelect }: {
         </table>
       </section>
     </div>
+    {selected ? <ScenarioDetail result={result} scenario={selected} onClose={close} /> : <div id="scenario-details" />}
     <PaymentSchedule payments={selected ? selected.payments : result.deal.payments}
       label={selected ? selected.label : 'Исходный график'} curve={curve} baseCurveId={baseCurve.id}
       dayCount={selected ? selected.day_count : result.deal.day_count}
       discounts={result.payment_discounting?.[curveId]} />
-    {selected ? <ScenarioDetail result={result} scenario={selected} onClose={close} /> : <div id="scenario-details" />}
 
     <div className={`${s.sectionHeader} ${d.sectionGap}`}>
       <h2 className={s.sectionTitle}>Разные дисконт-факторы</h2>
       <p className={d.sectionLead}>График платежей сделки тот же; меняется только вес каждого будущего платежа.</p>
     </div>
-    <div className={d.curveWorkspace}>
+    <div className={s.workspace}>
       <section className={s.chartPanel} aria-labelledby="curve-chart-title">
         <div className={s.panelHeader}>
           <h2 className={s.panelTitle} id="curve-chart-title">Ставки дисконтирования по срокам</h2>

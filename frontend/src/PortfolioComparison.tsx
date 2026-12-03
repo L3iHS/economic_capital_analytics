@@ -1,14 +1,16 @@
 import { lazy, Suspense, useState } from 'react';
+import type { ReactNode } from 'react';
 import { runPath } from './data/case1';
 import type { DealPage, DnpvAttribution, ReportDates, Run } from './data/case1';
 import { useCase1Resource } from './data/useCase1Resource';
 import { availableEffects, rub, signedRub } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import PortfolioPayments from './PortfolioPayments';
-import { DealTable, DnpvMetrics, Effects, LoadError } from './PortfolioTables';
+import { DealTable, DnpvMetrics, LoadError } from './PortfolioTables';
 import { CompositionLine } from './PortfolioSettings';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import layout from './PortfolioDynamics.module.css';
 
 const DeltaBarChart = lazy(() => import('./components/DeltaBarChart'));
 const HistoryChart = lazy(() => import('./components/PortfolioHistoryChart'));
@@ -34,19 +36,14 @@ const dnpvFactorLabels = {
   exits: 'Выбывшие сделки',
 } satisfies Record<keyof DnpvAttribution['factors'], string>;
 
-function DnpvBreakdown({ change, options, selected, parameters, onSelect }: {
-  change: DnpvAttribution; options: [string, string][]; selected: string; parameters: ReportDates;
-  onSelect: (scenario: string) => void;
+function DnpvBreakdown({ change, label, parameters }: {
+  change: DnpvAttribution; label: string; parameters: ReportDates;
 }) {
   const interactions = [...change.interactions].sort((a, b) =>
     Math.abs(Number(b.contribution)) - Math.abs(Number(a.contribution)));
   return <section className={p.panel} aria-label="Факторы изменения dNPV">
     <h2 className={s.sectionTitle}>Факторы изменения dNPV</h2>
-    <div className={p.fieldsRow}>
-      <label>Стресс для ΔdNPV<select value={selected} onChange={(event) => onSelect(event.target.value)}>
-        {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-      </select></label>
-    </div>
+    <p className={layout.context}>Стресс · {label}</p>
     <DnpvMetrics change={change} parameters={parameters} />
     <p className={p.subtle}>На каждой дате dNPV — разница между PV стресса и PV базы.</p>
     <div className={p.breakdown}>
@@ -85,7 +82,7 @@ function DealPreview({ run, scenario, stress, onOpenDeals }: { run: Run; scenari
   const profile = run.parameters.input === 'uploaded' ? run.parameters.portfolio_id : undefined;
   return <section className={p.panel} aria-labelledby="portfolio-deal-preview">
     <div className={p.actions}>
-      <h2 className={s.sectionTitle} id="portfolio-deal-preview">Сделки</h2>
+      <h2 className={s.sectionTitle} id="portfolio-deal-preview" tabIndex={-1}>Сделки</h2>
       <button className={s.retryButton} type="button" onClick={() => onOpenDeals(run.id, scenario, undefined, profile)}>Все сделки</button>
     </div>
     {error && <LoadError error={error} retry={retry} />}
@@ -95,8 +92,9 @@ function DealPreview({ run, scenario, stress, onOpenDeals }: { run: Run; scenari
   </section>;
 }
 
-export default function PortfolioComparison({ run, initialScenario, hasHistory, onOpenDeals }: {
-  run: Run; initialScenario?: string; hasHistory: boolean; onOpenDeals: OpenDeals;
+export default function PortfolioComparison({ run, initialScenario, renderHistory, navigation, onOpenDeals }: {
+  run: Run; initialScenario?: string; renderHistory: (fallback?: ReactNode) => ReactNode;
+  navigation: ReactNode; onOpenDeals: OpenDeals;
 }) {
   const summary = run.summary!;
   const market = summary.market;
@@ -114,45 +112,67 @@ export default function PortfolioComparison({ run, initialScenario, hasHistory, 
   const curveSource = market ? 'кривые команды 2' : reference ? 'контрольные кривые Excel'
     : run.parameters.input !== 'uploaded' ? `${Number(run.parameters.discount_rate) * 100}% годовых` : '';
   const source = run.parameters.input === 'uploaded' ? run.parameters.portfolio_id : undefined;
+  const curveName = curves.find(([id]) => id === scenario)?.[1];
+  const before = formatDate(run.parameters.before_date);
+  const after = formatDate(run.parameters.after_date);
+  const delta = Number(change.delta_pv);
+  const fallback = <div className={p.historyChart}>
+    <Suspense fallback={<p role="status">Загрузка графика…</p>}>
+      <HistoryChart metric={`PV будущих потоков${curveName ? ` · ${curveName}` : ''}`} currency="RUB" points={[
+        { date: run.parameters.before_date, value: change.pv_before, selected: true },
+        { date: run.parameters.after_date, value: change.pv_after, selected: true },
+      ]} />
+    </Suspense>
+  </div>;
 
   return <>
-    <section className={p.panel} aria-label="Оценка портфеля">
-      <div className={p.actions}>
-        <h2 className={s.sectionTitle}>Сравнение дат</h2>
-        <span>{source && `${source} · `}{input}{curveSource && ` · ${curveSource}`}</span>
+    <section id="portfolio-comparison" tabIndex={-1} aria-labelledby="portfolio-assessment" className={layout.assessment}>
+      <div className={layout.assessmentHeader}>
+        <div>
+          <h2 className={s.sectionTitle} id="portfolio-assessment">Оценка портфеля</h2>
+          <p className={layout.context}>{source ?? 'Синтетический портфель'} · {before} → {after}</p>
+          <p className={layout.context}>{input}{curveSource && ` · ${curveSource}`}</p>
+        </div>
+        {curves.length > 0 && <div className={p.fieldsRow}>
+          <label>Кривая для сравнения<select value={scenario} onChange={(event) => setScenario(event.target.value)}>
+            {curves.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select></label>
+        </div>}
       </div>
-      {curves.length > 0 && <div className={p.fieldsRow}>
-        <label>Кривая для сравнения<select value={scenario} onChange={(event) => setScenario(event.target.value)}>
-          {curves.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-        </select></label>
-      </div>}
-      <dl className={p.metrics}>
-        <div><dt>PV будущих потоков на {formatDate(run.parameters.before_date)}</dt><dd>{rub(change.pv_before)}</dd></div>
-        <div><dt>PV будущих потоков на {formatDate(run.parameters.after_date)}</dt><dd>{rub(change.pv_after)}</dd></div>
-        <div><dt>ΔPV</dt><dd>{signedRub(change.delta_pv)}</dd></div>
+      <dl className={layout.kpis}>
+        <div><dt>PV на первую дату <time dateTime={run.parameters.before_date}>{before}</time></dt><dd>{rub(change.pv_before)}</dd></div>
+        <div><dt>PV на вторую дату <time dateTime={run.parameters.after_date}>{after}</time></dt><dd>{rub(change.pv_after)}</dd></div>
+        <div className={layout.delta}><dt>Изменение PV <span>ΔPV</span></dt>
+          <dd data-direction={delta > 0 ? 'positive' : delta < 0 ? 'negative' : undefined}>{signedRub(change.delta_pv)}</dd></div>
       </dl>
-      {!hasHistory && <div className={p.historyChart}>
-        <Suspense fallback={<p role="status">Загрузка графика…</p>}>
-          <HistoryChart metric="PV будущих потоков" currency="RUB" points={[
-            { date: run.parameters.before_date, value: change.pv_before, selected: true },
-            { date: run.parameters.after_date, value: change.pv_after, selected: true },
-          ]} />
-        </Suspense>
-      </div>}
+    </section>
+    {navigation}
+    {renderHistory(fallback)}
+    <section className={p.panel} aria-labelledby="portfolio-effects">
+      <h2 className={s.sectionTitle} id="portfolio-effects" tabIndex={-1}>Причины изменения PV</h2>
+      {curveName && <p className={layout.context}>Кривая · {curveName}</p>}
+      <div className={layout.effectGrid}>
+        <div className={p.chart}>
+          <Suspense fallback={<p role="status">Загрузка графика…</p>}>
+            <DeltaBarChart items={bars} selectedKey={null} label="Вклады в изменение PV" />
+          </Suspense>
+        </div>
+        <div className={p.tableScroll} role="region" aria-label="Точные вклады в ΔPV" tabIndex={0}>
+          <table>
+            <thead><tr><th scope="col">Фактор</th><th scope="col">Вклад в ΔPV</th></tr></thead>
+            <tbody>{effects.map(([key, label]) => <tr key={key}>
+              <th scope="row">{label}</th><td>{signedRub(change[key] ?? '0')}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </div>
+      <BalanceStatus total={change.delta_pv} contributions={effects.map(([key]) => change[key]!)} />
       <p className={p.subtle}>{summary.exited_deals === undefined
         ? <>Активны на вторую дату — {summary.matched_deals}. Закрыты — {summary.closed_deals}.</>
         : <>На обе даты — {summary.matched_deals}. Новые — {summary.entered_deals}. Выбывшие — {summary.exited_deals}.</>}
       </p>
       {summary.composition && <CompositionLine counts={summary.composition} />}
-      <h3 className={p.effectTitle}>Факторы изменения PV</h3>
-      <Effects change={change} market={curves.length > 0} />
-      <BalanceStatus total={change.delta_pv} contributions={effects.map(([key]) => change[key]!)} />
-      <div className={p.chart}>
-        <Suspense><DeltaBarChart items={bars} selectedKey={null} label="Вклады в изменение PV" /></Suspense>
-      </div>
     </section>
-    {stress && dnpv && <DnpvBreakdown change={dnpv} options={stressOptions} selected={stress}
-      parameters={run.parameters} onSelect={setScenario} />}
     {curves.length > 0 && <section className={p.panel} aria-label="Стресс-сценарии">
       <h2 className={s.sectionTitle}>Базовая и стрессовые кривые</h2>
       {market && <p className={p.subtle}>
@@ -182,6 +202,7 @@ export default function PortfolioComparison({ run, initialScenario, hasHistory, 
         </table>
       </div>
     </section>}
+    {stress && dnpv && <DnpvBreakdown change={dnpv} label={curveName ?? stress} parameters={run.parameters} />}
     <PortfolioPayments run={run} />
     <DealPreview run={run} scenario={scenario} stress={stress} onOpenDeals={onOpenDeals} />
   </>;

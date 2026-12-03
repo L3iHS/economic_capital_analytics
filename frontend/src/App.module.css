@@ -8,10 +8,27 @@
   display: flex;
   min-height: 60px;
   align-items: center;
-  gap: clamp(28px, 5vw, 76px);
-  padding: 0 clamp(20px, 3vw, 48px);
+  flex-wrap: wrap;
+  gap: 0 clamp(20px, 3vw, 48px);
+  padding: 0 max(clamp(16px, 3vw, 48px), calc((100% - 1440px) / 2 + 24px));
   border-bottom: 1px solid var(--color-rule);
   background: var(--color-navigation);
+}
+
+.skipLink {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 10px 14px;
+  transform: translateY(calc(-100% - 12px));
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.skipLink:focus {
+  transform: none;
 }
 
 .brand {
@@ -26,6 +43,7 @@
 
 .nav {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-self: stretch;
   gap: clamp(22px, 3vw, 44px);
@@ -47,7 +65,7 @@
 }
 
 .navButton:hover, .navActive {
-  color: var(--color-text);
+  color: var(--color-accent);
 }
 
 .navActive::after {
@@ -56,7 +74,7 @@
   bottom: -1px;
   left: 0;
   height: 2px;
-  background: var(--color-total);
+  background: var(--color-accent);
   content: "";
 }
 
@@ -80,8 +98,13 @@
 
 .main {
   width: 100%;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 22px clamp(20px, 3vw, 48px) 16px;
+}
+
+.main:focus {
+  outline: none;
 }
 
 .titleRow {
@@ -112,11 +135,11 @@
 
 .periodSelect {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 7px 34px 7px 12px;
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--color-control);
   border-radius: 6px;
-  background-color: #33302c;
+  background-color: var(--color-navigation);
   color: var(--color-text);
   font-size: 14px;
 }
@@ -129,6 +152,10 @@
   display: grid;
   grid-template-columns: minmax(0, 65fr) minmax(280px, 35fr);
   margin-bottom: 24px;
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-surface);
 }
 
 .metrics {
@@ -229,8 +256,10 @@
   display: grid;
   grid-template-columns: minmax(0, 65fr) minmax(300px, 35fr);
   align-items: start;
-  padding-top: 22px;
-  border-top: 1px solid var(--color-rule);
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-surface);
 }
 
 .chartPanel {
@@ -246,6 +275,7 @@
 
 .panelHeader {
   display: flex;
+  flex-wrap: wrap;
   min-height: 24px;
   align-items: baseline;
   justify-content: space-between;
@@ -255,7 +285,7 @@
 .panelUnit {
   color: var(--color-secondary);
   font-size: 12px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .chartLegend {
@@ -300,6 +330,7 @@
 }
 
 .chartFrame {
+  overflow: clip;
   position: relative;
   width: 100%;
   height: clamp(245px, calc(100dvh - 510px), 370px);
@@ -471,14 +502,13 @@
 }
 
 .dismissButton, .retryButton {
-  min-height: 36px;
+  min-height: 44px;
   padding: 7px 12px;
-  border: 1px solid var(--color-rule);
+  border: 1px solid var(--color-control);
   border-radius: 6px;
   background: transparent;
   color: var(--color-text);
-  font-size: 12px;
-  white-space: nowrap;
+  font-size: 13px;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -654,17 +684,28 @@
   .nav {
     grid-column: 1 / -1;
     grid-row: 2;
-    gap: 28px;
-    /* Keep the focus outline inside the horizontal scroll viewport. */
-    margin: -6px;
-    padding: 6px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-x: contain;
+    gap: 0 20px;
   }
   .navButton {
     min-height: 45px;
     font-size: 13px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .summaryRow, .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .metrics, .chartPanel {
+    padding-right: 0;
+  }
+
+  .analysis, .tablePanel {
+    padding: 16px 0 0;
+    border-top: 1px solid var(--color-rule);
+    border-left: 0;
   }
 }
 
@@ -750,7 +791,7 @@
     font-size: 16px;
   }
   .nav {
-    gap: 16px;
+    column-gap: 16px;
   }
   .demoTag {
     max-width: 114px;

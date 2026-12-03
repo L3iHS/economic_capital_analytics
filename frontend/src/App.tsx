@@ -1,4 +1,4 @@
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { OpenDeals } from './PortfolioComparison';
 import { dynamicsHash, portfolioRunQuery } from './data/case1';
 import s from './App.module.css';
@@ -10,10 +10,10 @@ const DnpvAnalysis = lazy(() => import('./DnpvAnalysis'));
 const PortfolioDeals = lazy(() => import('./PortfolioDeals'));
 
 const pages = [
-  { id: 'npv', label: 'Динамика NPV' },
-  { id: 'dnpv-factors', label: 'Факторный анализ dNPV' },
+  { id: 'npv', label: 'Динамика портфеля' },
+  { id: 'dnpv-factors', label: 'Факторы dNPV' },
+  { id: 'deal', label: 'Чувствительность сделки' },
   { id: 'portfolio', label: 'Генератор портфеля' },
-  { id: 'deal', label: 'Сделка: факторы' },
 ];
 
 function subscribeNavigation(update: () => void) {
@@ -36,6 +36,13 @@ export default function App() {
   const run = params.get('run') ?? (oldPortfolioLink ? legacyRun : null);
   const portfolio = params.get('portfolio') ?? undefined;
   const scenario = params.get('scenario') ?? undefined;
+  const previousPage = useRef(page);
+  useEffect(() => {
+    if (previousPage.current === page) return;
+    previousPage.current = page;
+    window.scrollTo(0, 0);
+    document.getElementById('dashboard-content')?.focus({ preventScroll: true });
+  }, [page]);
 
   function openRun(id: string) {
     window.location.hash = dynamicsHash(id);
@@ -49,6 +56,10 @@ export default function App() {
   };
 
   return <div className={s.app}>
+    <a className={s.skipLink} href="#dashboard-content" onClick={(event) => {
+      event.preventDefault();
+      document.getElementById('dashboard-content')?.focus();
+    }}>К содержимому</a>
     <header className={s.header}>
       <a href="#npv" className={s.brand}>Economic Capital</a>
       <nav className={s.nav} aria-label="Основная навигация">
@@ -60,7 +71,7 @@ export default function App() {
         })}
       </nav>
     </header>
-    <main className={s.main} id="dashboard-content">
+    <main className={s.main} id="dashboard-content" tabIndex={-1}>
       <Suspense fallback={<div className={s.loading} role="status">Загрузка…</div>}>
         {page === 'npv' && <PortfolioDynamics runId={run ?? undefined} portfolio={portfolio} scenario={scenario}
           onOpenDeals={openDeals} />}
