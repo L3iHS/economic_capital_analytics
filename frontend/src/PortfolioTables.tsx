@@ -32,7 +32,7 @@ export function ReportDateSelect({ run, period, onChange }: {
 export function DealTable({ deals, scenario, stress, selected, onSelect }: {
   deals: Deal[]; scenario: string; stress?: string; selected?: string; onSelect: (id: string) => void;
 }) {
-  return <div className={p.tableScroll} role="region" aria-label="Список сделок" tabIndex={0}>
+  return <div className={p.tableScroll} role="region" aria-label="Таблица сделок" tabIndex={0}>
     <table>
       <thead><tr>
         <th scope="col">Сделка</th><th scope="col">PV до</th><th scope="col">PV после</th>
@@ -72,5 +72,17 @@ export function PageControls({ offset, pageSize, count, total, kind, onChange }:
 export function LoadError({ error, retry }: { error: string; retry: () => void }) {
   return <p role="alert">{error}{' '}
     <button className={s.retryButton} type="button" onClick={retry}>Повторить загрузку</button>
+  </p>;
+}
+
+function cents(amount: string) {
+  const [whole, fraction = ''] = amount.split('.');
+  return BigInt(whole + fraction.padEnd(2, '0'));
+}
+
+export function BalanceStatus({ total, contributions }: { total: string; contributions: string[] }) {
+  const balanced = cents(total) === contributions.reduce((sum, amount) => sum + cents(amount), 0n);
+  return <p className={balanced ? p.subtle : s.notice}>
+    {balanced ? 'Сумма вкладов сходится с изменением.' : 'Сумма вкладов расходится с изменением.'}
   </p>;
 }

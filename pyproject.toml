@@ -11,7 +11,7 @@ dependencies = []
 
 [project.optional-dependencies]
 excel = ["openpyxl>=3.1,<4"]
-dashboard = ["fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.30,<1"]
+dashboard = ["python-dotenv>=1,<2", "httpx>=0.27,<1", "fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.30,<1"]
 dnpv-model = ["catboost>=1.2.8,<2", "numpy>=1.26,<3"]
 
 [tool.setuptools.packages.find]

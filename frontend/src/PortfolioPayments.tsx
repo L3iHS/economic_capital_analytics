@@ -20,8 +20,9 @@ function TotalsRow({ label, totals, currency }: { label: string; totals: Payment
   </tr>;
 }
 
-export default function PortfolioPayments({ run }: { run: Run }) {
-  const [period, setPeriod] = useState<PaymentPeriod>('after');
+export default function PortfolioPayments({ run, period, onPeriod }: {
+  run: Run; period: PaymentPeriod; onPeriod: (period: PaymentPeriod) => void;
+}) {
   const [selectedCurrency, setCurrency] = useState<string>();
   const { data, error, retry } = useCase1Resource<PortfolioPaymentOverview>(
     `${runPath(run.id)}/payment-overview?period=${period}`,
@@ -33,7 +34,7 @@ export default function PortfolioPayments({ run }: { run: Run }) {
   return <section className={p.panel} aria-labelledby="portfolio-payments" aria-busy={!data && !error}>
     <h2 className={s.sectionTitle} id="portfolio-payments" tabIndex={-1}>Платежи портфеля</h2>
     <div className={p.fieldsRow}>
-      <ReportDateSelect run={run} period={period} onChange={setPeriod} />
+      <ReportDateSelect run={run} period={period} onChange={onPeriod} />
       {data && overview && data.currencies.length > 1 && <label>Валюта
         <select value={overview.currency} onChange={(event) => setCurrency(event.target.value)}>
           {data.currencies.map(({ currency }) => <option key={currency}>{currency}</option>)}

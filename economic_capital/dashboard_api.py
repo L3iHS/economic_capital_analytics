@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Path as ApiPath, Query, Response
 from pydantic import BaseModel, Field, model_validator
 
+from .assistant_api import Assistant, Provider, create_assistant_router
 from .case1.dnpv_analysis_api import create_dnpv_router
 from .case1.runs import RunStore
 from .case1.synthetic import PortfolioOptions
@@ -113,6 +114,8 @@ def create_app() -> FastAPI:
             yield
 
     app = FastAPI(title="Economic Capital Dashboard API", lifespan=lifespan)
+    assistant = Assistant(Provider.configured())
+    app.include_router(create_assistant_router(assistant))
     app.include_router(create_dnpv_router())
     app.include_router(create_valuation_router(
         calculator_url=calculator_url, curve_url=curve_url, curve_timeout=curve_timeout,
@@ -154,7 +157,9 @@ def create_app() -> FastAPI:
             LOGGER.warning("MOEX snapshot for %s: %s", report, error)
             raise HTTPException(error.status, detail={"message": str(error)}) from error
         try:
-            return analyse_market(reference, snapshot.curves, market=snapshot.source, source=reference_path.name)
+            result = analyse_market(reference, snapshot.curves, market=snapshot.source, source=reference_path.name)
+            result["assistant_snapshot"] = assistant.snapshots.remember(result)
+            return result
         except ValueError as error:
             raise HTTPException(422, detail={"message": str(error)}) from error
 

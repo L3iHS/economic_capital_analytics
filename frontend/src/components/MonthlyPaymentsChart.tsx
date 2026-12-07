@@ -7,8 +7,8 @@ export default function MonthlyPaymentsChart({ months, principal, interest, curr
   const theme = plotTheme();
   const narrow = useViewportWidth() < 600;
   const data: Data[] = [
-    { type: 'bar', name: 'Тело долга', x: months, y: principal, marker: { color: theme.positive } },
-    { type: 'bar', name: 'Проценты', x: months, y: interest, marker: { color: theme.negative } },
+    { type: 'bar', name: 'Тело долга', x: months, y: principal, marker: { color: theme.primarySeries } },
+    { type: 'bar', name: 'Проценты', x: months, y: interest, marker: { color: theme.secondarySeries } },
   ];
   const layout: Partial<Layout> = {
     autosize: true, paper_bgcolor: theme.background, plot_bgcolor: theme.background,

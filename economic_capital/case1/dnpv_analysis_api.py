@@ -1,5 +1,6 @@
 """Dashboard endpoints for direct and model-based dNPV attribution."""
 from datetime import date
+from functools import lru_cache
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -8,7 +9,7 @@ from .dnpv_analysis import demo_direct, monthly_steps, saved_direct
 from .dnpv_demo import PORTFOLIO, SCENARIOS, months
 
 
-def _history(store, portfolio: str):
+def analysis_series(store, portfolio: str):
     if portfolio == PORTFOLIO:
         return [{
             "id": PORTFOLIO, "label": "Синтетические кривые", "currency": "RUB",
@@ -26,13 +27,34 @@ def _history(store, portfolio: str):
     } for series in store.portfolio_history(portfolio)]
 
 
+@lru_cache(maxsize=24)
+def _saved_period(store, old_snapshot, new_snapshot, scenario, details):
+    # Run IDs and sides identify immutable stored snapshots, even when a date is re-uploaded.
+    points = [dict(zip(("run", "period", "report_date"), snapshot))
+              for snapshot in (old_snapshot, new_snapshot)]
+    return saved_direct(store, {"points": points}, 0, 1, scenario, details=details)
+
+
+def selected_period(store, portfolio, series, method, scenario, first, second, *, details=False):
+    if method == "model":
+        if portfolio != PORTFOLIO:
+            raise ValueError("CatBoost доступен для встроенной синтетической истории.")
+        from .dnpv_model import model_pair
+        return model_pair(first, second, scenario, details=details)
+    if portfolio == PORTFOLIO:
+        return demo_direct(first, second, scenario, details=details)
+    snapshots = [tuple(series["points"][i][key] for key in ("run", "period", "report_date"))
+                 for i in (first, second)]
+    return _saved_period(store, *snapshots, scenario, details)
+
+
 def create_dnpv_router() -> APIRouter:
     router = APIRouter(prefix="/api/case1/dnpv-analysis")
 
     @router.get("/sources")
     def sources(request: Request, portfolio: str = Query(PORTFOLIO, max_length=64)):
         store = request.app.state.store
-        series = _history(store, portfolio)
+        series = analysis_series(store, portfolio)
         return {
             "portfolios": [{"id": PORTFOLIO, "label": "Синтетический портфель · 2024", "model": True}, *[
                 {"id": key, "label": key, "model": False} for key in store.portfolio_ids() if key != PORTFOLIO
@@ -49,7 +71,7 @@ def create_dnpv_router() -> APIRouter:
         if method == "model" and portfolio != PORTFOLIO:
             raise HTTPException(422, "CatBoost доступен для встроенной синтетической истории.")
         store = request.app.state.store
-        series = next((item for item in _history(store, portfolio) if item["id"] == series_id), None)
+        series = next((item for item in analysis_series(store, portfolio) if item["id"] == series_id), None)
         if not series or scenario not in series["scenarios"] or len(series["dates"]) < 2:
             raise HTTPException(422, "Выберите стресс и два сопоставимых среза портфеля.")
         dates = list(map(date.fromisoformat, series["dates"]))
@@ -60,12 +82,7 @@ def create_dnpv_router() -> APIRouter:
         first, second = dates.index(first_date), dates.index(second_date)
 
         def calculate(i, j, details=False):
-            if method == "model":
-                from .dnpv_model import model_pair
-                return model_pair(i, j, scenario, details=details)
-            if portfolio == PORTFOLIO:
-                return demo_direct(i, j, scenario, details=details)
-            return saved_direct(store, series, i, j, scenario, details=details)
+            return selected_period(store, portfolio, series, method, scenario, i, j, details=details)
 
         try:
             selected = calculate(first, second, details=True)

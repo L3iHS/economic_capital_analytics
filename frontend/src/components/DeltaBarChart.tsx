@@ -37,7 +37,7 @@ export default function DeltaBarChart({ items, selectedKey, onSelect, label }: {
       autosize: true, paper_bgcolor: theme.background, plot_bgcolor: theme.background,
       font: { family: theme.font, color: theme.secondary, size: 12 },
       margin: { l: 8, r: 8, t: 6, b: 10 }, showlegend: false, hovermode: 'closest', dragmode: false, bargap: 0.32,
-      hoverlabel: { bgcolor: '#302E2B', bordercolor: theme.grid, font: { color: theme.text } },
+      hoverlabel: { bgcolor: theme.background, bordercolor: theme.grid, font: { color: theme.text } },
       xaxis: { range: [-extreme * (narrow ? 1.9 : 1.45), extreme * (narrow ? 1.9 : 1.45)], showgrid: true,
         gridcolor: theme.grid, griddash: 'dot', zeroline: true, zerolinecolor: theme.secondary,
         showticklabels: false, fixedrange: true },

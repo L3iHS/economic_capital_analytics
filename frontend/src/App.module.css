@@ -1,25 +1,48 @@
 .app {
+  --assistant-width: 360px;
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--color-background);
 }
 
+@media (min-width: 1360px) {
+  .appWithAssistant {
+    padding-right: var(--assistant-width);
+  }
+
+  .appWithAssistant .header {
+    gap: 18px;
+    padding-inline: 24px;
+  }
+
+  .appWithAssistant .navButton {
+    gap: 5px;
+    padding-inline: 7px;
+  }
+
+  .appWithAssistant .navButton::after {
+    inset-inline: 7px;
+  }
+}
+
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: flex;
-  min-height: 60px;
+  min-height: 50px;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0 clamp(20px, 3vw, 48px);
-  padding: 0 max(clamp(16px, 3vw, 48px), calc((100% - 1440px) / 2 + 24px));
+  gap: 0 clamp(20px, 3vw, 40px);
+  padding: 0 max(clamp(16px, 2.4vw, 34px), calc((100% - 1440px) / 2 + 24px));
   border-bottom: 1px solid var(--color-rule);
-  background: var(--color-navigation);
+  background: var(--color-background);
 }
 
 .skipLink {
   position: fixed;
   top: 8px;
   left: 8px;
-  z-index: 3;
+  z-index: 5;
   padding: 10px 14px;
   transform: translateY(calc(-100% - 12px));
   border-radius: 6px;
@@ -32,75 +55,148 @@
 }
 
 .brand {
+  display: inline-flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
   color: var(--color-text);
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.035em;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -.025em;
   text-decoration: none;
   white-space: nowrap;
 }
 
+.brandMark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--color-rule);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-accent);
+}
+
 .nav {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
   min-width: 0;
-  align-self: stretch;
-  gap: clamp(22px, 3vw, 44px);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
 }
 
 .navButton {
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: 59px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 7px;
   color: var(--color-secondary);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 650;
   white-space: nowrap;
   text-decoration: none;
-  transition: color 140ms ease;
+  transition: color var(--transition-quick);
 }
 
-.navButton:hover, .navActive {
-  color: var(--color-accent);
+.navButton::after {
+  position: absolute;
+  inset: auto 10px 0;
+  height: 2px;
+  background: var(--color-primary-action);
+  content: "";
+  opacity: 0;
+  transform: scaleX(.65);
+  transition: opacity var(--transition-quick), transform var(--transition-quick);
+}
+
+.navButton:last-child {
+  margin-left: auto;
+}
+
+.navButton:hover {
+  color: var(--color-text);
+}
+
+.navActive {
+  color: var(--color-text);
 }
 
 .navActive::after {
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  background: var(--color-accent);
-  content: "";
+  opacity: 1;
+  transform: scaleX(1);
 }
 
-.demoTag {
+.assistantTrigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 9px;
+  border: 1px solid var(--color-rule);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+  transition: background-color var(--transition-quick);
+}
+
+.assistantTrigger:hover, .assistantTrigger[aria-expanded="true"] {
+  background: var(--color-hover);
+}
+
+.page {
+  animation: page-in var(--transition-quick) both;
+}
+
+@keyframes page-in {
+  from { opacity: .8; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.actionLink, .backLink {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  color: var(--color-secondary);
-  font-size: 12px;
-  white-space: nowrap;
+  gap: 7px;
+  min-height: 36px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background-color var(--transition-quick);
 }
 
-.demoTag::before {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--color-residual);
-  content: "";
+.actionLink:hover {
+  background: var(--color-hover);
+}
+
+.backLink {
+  margin-bottom: 8px;
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.backLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .main {
   width: 100%;
   max-width: 1440px;
   margin: 0 auto;
-  padding: 22px clamp(20px, 3vw, 48px) 16px;
+  padding: 17px clamp(16px, 2.4vw, 34px) 24px;
 }
 
 .main:focus {
@@ -111,16 +207,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 28px;
-  margin-bottom: 23px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .title {
   margin: 0;
   color: var(--color-text);
-  font-size: clamp(28px, 2.4vw, 36px);
-  font-weight: 550;
-  letter-spacing: -0.045em;
+  font-size: clamp(24px, 2.1vw, 32px);
+  font-weight: 750;
+  letter-spacing: -.04em;
   line-height: 1.15;
 }
 
@@ -135,7 +231,7 @@
 
 .periodSelect {
   width: 100%;
-  min-height: 44px;
+  min-height: 38px;
   padding: 7px 34px 7px 12px;
   border: 1px solid var(--color-control);
   border-radius: 6px;
@@ -144,17 +240,13 @@
   font-size: 14px;
 }
 
-.periodSelect:hover {
-  border-color: #777168;
-}
-
 .summaryRow {
   display: grid;
   grid-template-columns: minmax(0, 65fr) minmax(280px, 35fr);
-  margin-bottom: 24px;
-  padding: clamp(14px, 2vw, 24px);
+  margin-bottom: var(--dashboard-gap);
+  padding: clamp(12px, 1.4vw, 18px);
   border: 1px solid var(--color-rule);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   background: var(--color-surface);
 }
 
@@ -230,7 +322,7 @@
   margin: 0;
   color: var(--color-text);
   font-size: 18px;
-  font-weight: 550;
+  font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.3;
 }
@@ -256,9 +348,9 @@
   display: grid;
   grid-template-columns: minmax(0, 65fr) minmax(300px, 35fr);
   align-items: start;
-  padding: clamp(14px, 2vw, 24px);
+  padding: clamp(12px, 1.4vw, 18px);
   border: 1px solid var(--color-rule);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   background: var(--color-surface);
 }
 
@@ -432,17 +524,12 @@
 }
 
 .rowSelected {
-  background: #d9d4cb0a;
+  background: var(--color-hover);
 }
 
 .rowSelected .factorButton {
   color: var(--color-total);
   font-weight: 600;
-}
-
-.rowSelected .factorMarker {
-  outline: 1px solid var(--color-text);
-  outline-offset: 3px;
 }
 
 .rowTotal {
@@ -502,19 +589,18 @@
 }
 
 .dismissButton, .retryButton {
-  min-height: 44px;
+  min-height: 36px;
   padding: 7px 12px;
   border: 1px solid var(--color-control);
   border-radius: 6px;
   background: transparent;
   color: var(--color-text);
   font-size: 13px;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color var(--transition-quick), border-color var(--transition-quick);
 }
 
 .dismissButton:hover, .retryButton:hover {
-  border-color: #777168;
-  background: #ffffff08;
+  background: var(--color-hover);
 }
 
 .emptyState, .loading, .errorState {
@@ -666,29 +752,27 @@
     grid-row: 1 / 3;
   }
 }
-@media (max-width: 1240px) {
+@media (max-width: 1000px) {
   .header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 12px;
-    padding-top: 12px;
-  }
-  .brand {
-    font-size: 17px;
-  }
-  .demoTag {
-    grid-column: 2;
-    grid-row: 1;
-    font-size: 10px;
+    gap: 6px;
+    padding-block: 8px;
   }
   .nav {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    gap: 0 20px;
+    grid-area: 2 / 1 / 3 / -1;
+    gap: 3px;
+  }
+  .assistantTrigger {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .navButton:last-child {
+    margin-left: 0;
   }
   .navButton {
-    min-height: 45px;
-    font-size: 13px;
+    min-height: 32px;
+    padding-inline: 8px;
   }
 }
 
@@ -713,10 +797,7 @@
   .titleRow {
     align-items: stretch;
     flex-direction: column;
-    gap: 18px;
-  }
-  .title {
-    font-size: 30px;
+    gap: 10px;
   }
   .selectorLabel {
     flex-basis: auto;
@@ -783,6 +864,9 @@
   }
 }
 @media (max-width: 480px) {
+  .header {
+    position: static;
+  }
   .main, .header {
     padding-right: 16px;
     padding-left: 16px;
@@ -790,12 +874,14 @@
   .brand {
     font-size: 16px;
   }
-  .nav {
-    column-gap: 16px;
+  .assistantTrigger span {
+    display: none;
   }
-  .demoTag {
-    max-width: 114px;
-    font-size: 9px;
+  .navButton {
+    font-size: 12px;
+  }
+  .navButton svg {
+    display: none;
   }
   .metric {
     padding-right: 10px;

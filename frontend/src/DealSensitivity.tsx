@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import type { ReportAssistantContext } from './data/assistant';
 import type { ReactNode } from 'react';
 import PaymentSchedule from './components/PaymentSchedule';
 import { dealSensitivity, loadMarketSensitivity } from './data/dealSensitivity';
@@ -121,18 +122,19 @@ function DealSummary({ result, curveId }: { result: DealSensitivity; curveId: st
         <span>Ставки кривой «{curve.name}» {formatPercent(low)}–{formatPercent(high)} годовых.</span><br />
         {result.market
           ? <span>Котировка MOEX от {formatDate(result.market.curve_date)}, {result.market.quote_time}.</span>
-          : result.checks.length > 0 && <span>{passed ? 'Сверка с Excel пройдена: PV базы и стресса и бакеты всех платежей совпадают.'
+          : result.checks.length > 0 && <span>{passed ? 'Сверка с Excel пройдена.'
             : 'Расхождения с Excel указаны в разделе проверок.'}</span>}
       </p>
     </div>
   </section>;
 }
 
-export default function DealSensitivityPage() {
+export default function DealSensitivityPage({ reportAssistantContext }: { reportAssistantContext: ReportAssistantContext }) {
   const [source, setSource] = useState<'excel' | 'moex'>('excel');
   const [market, setMarket] = useState<MarketResource>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [selectedCurveId, setSelectedCurveId] = useState<string | null>(null);
+  const [scenarioId, setScenarioId] = useState<string | null>(null);
 
   useEffect(() => {
     if (source !== 'moex') return;
@@ -149,7 +151,17 @@ export default function DealSensitivityPage() {
   }, [source, attempt]);
 
   const result = source === 'excel' ? dealSensitivity : market.status === 'ready' ? market.result : null;
-  const curveId = result?.curves.find((curve) => curve.id === selectedCurveId)?.id ?? result?.curves[0]?.id;
+  const curve = result?.curves.find((item) => item.id === selectedCurveId) ?? result?.curves[0];
+  const curveId = curve?.id;
+  const scenario = result?.scenarios.find((item) => item.id === scenarioId);
+  useEffect(() => {
+    const label = [source === 'excel' ? 'Контрольный пример Excel' : 'Анализ сделки · MOEX', curve?.name, scenario?.label]
+      .filter(Boolean).join(' · ');
+    reportAssistantContext({
+      sensitivity_source: source, sensitivity_snapshot: result?.assistant_snapshot,
+      curve_id: curve?.id, sensitivity_scenario: scenario?.id,
+    }, label);
+  }, [source, curve, scenario, result, reportAssistantContext]);
   return <>
     <div className={s.titleRow}>
       <h1 className={s.title}>Чувствительность PV сделки</h1>
@@ -159,21 +171,23 @@ export default function DealSensitivityPage() {
           <select className={s.periodSelect} value={source} onChange={(event) => {
             setMarket({ status: 'loading' });
             setSelectedCurveId(null);
+            setScenarioId(null);
             setSource(event.target.value === 'moex' ? 'moex' : 'excel');
           }}>
-            <option value="excel">{dealSensitivity.source.sheet ? 'Excel' : 'Локальный JSON'}</option>
-            <option value="moex">MOEX · команда 2</option>
+            <option value="excel">{dealSensitivity.source.sheet ? 'Excel' : 'Контрольные кривые'}</option>
+            <option value="moex">MOEX</option>
           </select>
         </label>
         {result && <label className={s.selectorLabel}>
-          <span>Дисконт-факторы</span>
+          <span>Кривая оценки</span>
           <select className={s.periodSelect} value={curveId} onChange={(event) => setSelectedCurveId(event.target.value)}>
             {result.curves.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>}
       </div>
     </div>
-    {result && curveId && <DealSensitivityResult key={source} result={result} curveId={curveId} onCurveSelect={setSelectedCurveId} />}
+    {result && curveId && <DealSensitivityResult key={source} result={result} curveId={curveId} onCurveSelect={setSelectedCurveId}
+      scenarioId={scenarioId} onScenarioSelect={setScenarioId} />}
     {source === 'moex' && market.status === 'loading' &&
       <p role="status" className={s.loading}>Загружаем кривые MOEX и рассчитываем PV. Первый запрос может занять несколько минут.</p>}
     {source === 'moex' && market.status === 'missing' &&
@@ -188,10 +202,10 @@ export default function DealSensitivityPage() {
   </>;
 }
 
-function DealSensitivityResult({ result, curveId, onCurveSelect }: {
+function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onScenarioSelect }: {
   result: DealSensitivity; curveId: string; onCurveSelect: (id: string) => void;
+  scenarioId: string | null; onScenarioSelect: (id: string | null) => void;
 }) {
-  const [scenarioId, setScenarioId] = useState<string | null>(null);
   const curve = result.curves.find((item) => item.id === curveId)!;
   const ranked = rankScenarios(result, curveId);
   const selected = result.scenarios.find((scenario) => scenario.id === scenarioId);
@@ -199,10 +213,10 @@ function DealSensitivityResult({ result, curveId, onCurveSelect }: {
   const change = result.curve_changes.find((item) => item.curve === curveId);
   const baseCurve = result.curves[0]!;
 
-  function select(id: string) { setScenarioId((current) => current === id ? null : id); }
+  function select(id: string) { onScenarioSelect(scenarioId === id ? null : id); }
   function close() {
     const id = scenarioId;
-    setScenarioId(null);
+    onScenarioSelect(null);
     if (id) document.querySelector<HTMLButtonElement>(`button[data-scenario="${CSS.escape(id)}"]`)?.focus();
   }
 

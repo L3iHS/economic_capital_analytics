@@ -40,9 +40,8 @@ export default function PortfolioHistoryChart({ points, metric, currency }: {
         y: points.map(({ value }) => value === null ? null : Number(value)),
         text: points.map(({ date, value }) => value === null ? '' : `${formatDate(date)} · ${currencyAmount(value, currency)}`),
         hovertemplate: '%{text}<extra></extra>',
-        line: { color: theme.positive, width: 2 },
-        marker: { color: points.map(({ selected }) => selected ? theme.total : theme.positive),
-          size: points.map(({ selected }) => selected ? 10 : 6) },
+        line: { color: theme.primarySeries, width: 2 },
+        marker: { color: theme.primarySeries, size: points.map(({ selected }) => selected ? 8 : 5) },
       }]}
       layout={layout} config={plotConfig} style={{ width: '100%', height: '100%' }} useResizeHandler
       onError={() => setError(true)}

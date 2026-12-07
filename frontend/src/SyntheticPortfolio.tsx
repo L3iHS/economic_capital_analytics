@@ -106,7 +106,7 @@ export default function SyntheticPortfolio({ onOpenRun }: { onOpenRun: (id: stri
               onChange={(event) => change('percent', event.target.value)} /></label>}
         </div>
         <details><summary>Воспроизводимость</summary>
-          <div className={p.fieldsRow}><label>Seed<input type="number" step="1" min="-9007199254740991"
+          <div className={p.fieldsRow}><label>Начальное число (seed)<input type="number" step="1" min="-9007199254740991"
             max="9007199254740991" required value={form.seed} onChange={(event) => change('seed', event.target.value)} />
           </label></div>
         </details>
@@ -116,7 +116,7 @@ export default function SyntheticPortfolio({ onOpenRun }: { onOpenRun: (id: stri
     </form>
     {run?.status === 'running' && <div className={p.panel}>
       <label className={p.progress} role="status">
-        <span>{run.phase === 'loading_curves' ? 'Загружаем кривые команды 2…'
+        <span>{run.phase === 'loading_curves' ? 'Загружаем кривые дисконтирования…'
           : `Рассчитано сделок: ${run.processed} из ${run.parameters.count}`}</span>
         <progress value={run.phase === 'loading_curves' ? undefined : run.processed} max={run.parameters.count} />
       </label>

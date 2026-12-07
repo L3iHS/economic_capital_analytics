@@ -91,7 +91,7 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
       showlegend: false, hovermode: 'closest', dragmode: false,
       waterfallgap: 0.36, barmode: 'overlay',
       annotations,
-      hoverlabel: { bgcolor: '#302E2B', bordercolor: grid, font: { color: textColor } },
+      hoverlabel: { bgcolor: bg, bordercolor: grid, font: { color: textColor } },
       xaxis: { type: 'category', categoryorder: 'array', categoryarray: keys,
         tickvals: keys, ticktext: names, tickangle: width < 600 ? -35 : 0,
         tickfont: { size: width < 600 ? 11 : 13 }, showgrid: false, zeroline: false,

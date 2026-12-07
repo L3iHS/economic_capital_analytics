@@ -1,16 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { ReportAssistantContext } from './data/assistant';
 import { analysisPath, demoPortfolio, factorLabel, productLabel } from './data/dnpvAnalysis';
 import type { AnalysisResult, AnalysisSeries, AnalysisSources, Method, ModelQuality } from './data/dnpvAnalysis';
+import { runPath } from './data/case1';
+import type { Run } from './data/case1';
+import { scenarioForRun, workspaceHash } from './data/portfolioContext';
+import type { AnalysisSelection, PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
 import { rub, signedRub } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { LoadError } from './PortfolioTables';
+import DnpvBreakdown from './DnpvBreakdown';
 import s from './App.module.css';
 import a from './DnpvAnalysis.module.css';
 import p from './SyntheticPortfolio.module.css';
 
 type Selection = { scenario: string; before: string; after: string; method: Method };
+type Apply = (selection: AnalysisSelection, method: Method) => void;
 
 function ContributionBars({ title, label, rows, selected, onSelect }: {
   title: string; label: string;
@@ -59,7 +66,7 @@ function Quality({ quality, holdout }: { quality: ModelQuality; holdout?: boolea
   </details>;
 }
 
-function PeriodResult({ result, monthly, current }: { result: AnalysisResult; monthly: ReactNode; current: boolean }) {
+function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: ReactNode }) {
   const value = result.selected;
   const entries = Object.entries(value.contributions);
   const period = `${value.before}:${value.after}`;
@@ -73,11 +80,11 @@ function PeriodResult({ result, monthly, current }: { result: AnalysisResult; mo
     }));
   const schedule = value.schedule_drivers;
   return <>
-    {current && <section key={period} className={p.panel} aria-label="Изменение dNPV за период">
+    <section key={period} className={p.panel} aria-label="Изменение dNPV за период">
       <h2 className={s.sectionTitle}>Изменение dNPV за период</h2>
       <dl className={p.metrics}>
-        <div><dt>dNPV на {formatDate(value.before)}</dt><dd>{rub(value.dnpv_before)}</dd></div>
-        <div><dt>dNPV на {formatDate(value.after)}</dt><dd>{rub(value.dnpv_after)}</dd></div>
+        <div><dt>dNPV на {formatDate(value.before)}</dt><dd>{signedRub(value.dnpv_before)}</dd></div>
+        <div><dt>dNPV на {formatDate(value.after)}</dt><dd>{signedRub(value.dnpv_after)}</dd></div>
         <div><dt>Расчётный ΔdNPV</dt><dd>{signedRub(value.delta)}</dd></div>
         {value.predicted_delta !== undefined && <>
           <div><dt>ΔdNPV по модели с учётом состава</dt><dd>{signedRub(value.predicted_delta)}</dd></div>
@@ -108,9 +115,9 @@ function PeriodResult({ result, monthly, current }: { result: AnalysisResult; mo
         <p className={p.subtle}>Совместный эффект остатка и договорной ставки {signedRub(schedule.interaction)}.
           Остаток сравнивается с плановым значением на вторую дату.</p>
       </details>}
-    </section>}
+    </section>
     {monthly}
-    {current && <details key={`deals:${period}`} className={p.panel}>
+    <details key={`deals:${period}`} className={p.panel}>
       <summary className={p.sectionToggle}>Вклад по видам сделок и договорам</summary>
       <div className={p.fieldsRow}>
         <label>Фактор для детализации
@@ -135,8 +142,8 @@ function PeriodResult({ result, monthly, current }: { result: AnalysisResult; mo
           </tr>)}</tbody>
         </table>
       </div>
-    </details>}
-    {current && value.quality && <Quality quality={value.quality} holdout={value.holdout} />}
+    </details>
+    {value.quality && <Quality quality={value.quality} holdout={value.holdout} />}
   </>;
 }
 
@@ -173,47 +180,58 @@ function Monthly({ result, select }: { result: AnalysisResult; select: (before: 
   </section>;
 }
 
-function AnalysisControls({ portfolio, series, model, initial, sources }: {
-  portfolio: string; series: AnalysisSeries; model: boolean; initial: Partial<Selection>; sources: ReactNode;
+function AnalysisControls({ portfolio, series, model, initial, sources, onApply, reportAssistantContext }: {
+  portfolio: string; series: AnalysisSeries; model: boolean; initial: Partial<Selection>; sources: ReactNode; onApply: Apply;
+  reportAssistantContext: ReportAssistantContext;
 }) {
   const scenarios = Object.entries(series.scenarios);
   const [draft, setDraft] = useState<Selection>(() => ({
-    scenario: initial.scenario && series.scenarios[initial.scenario] ? initial.scenario : scenarios[0]?.[0] ?? '',
-    before: initial.before && series.dates.includes(initial.before) ? initial.before : series.dates.at(-2) ?? '',
-    after: initial.after && series.dates.includes(initial.after) ? initial.after : series.dates.at(-1) ?? '',
-    method: 'direct',
+    scenario: initial.scenario
+      ? Object.hasOwn(series.scenarios, initial.scenario) ? initial.scenario : ''
+      : scenarios[0]?.[0] ?? '',
+    before: initial.before ?? series.dates.at(-2) ?? '',
+    after: initial.after ?? series.dates.at(-1) ?? '',
+    method: model && initial.method === 'model' ? 'model' : 'direct',
   }));
-  const [request, setRequest] = useState(draft);
-  const valid = Boolean(draft.scenario && draft.before && draft.after && draft.before < draft.after);
-  const path = request.scenario && request.before && request.before < request.after
+  const [request] = useState(draft);
+  const validDates = ({ before, after }: Selection) => before < after && series.dates.includes(before) && series.dates.includes(after);
+  const valid = Boolean(draft.scenario && validDates(draft));
+  const path = request.scenario && validDates(request)
     ? `${analysisPath}?` + new URLSearchParams({ ...request, portfolio, series_id: series.id }) : null;
-  const { data, error, previous, retry } = useCase1Resource<AnalysisResult>(path);
-  const previousParams = previous ? new URLSearchParams(previous.path.split('?')[1]) : null;
-  const monthly = data ?? (previousParams?.get('method') === request.method && previousParams.get('scenario') === request.scenario
-    ? previous?.data : undefined);
-  const select = (before: string, after: string) => {
-    const next = { ...request, before, after };
-    setDraft(next);
-    setRequest(next);
-  };
-  const context = `${request.method}:${request.scenario}`;
+  const { data, error, retry } = useCase1Resource<AnalysisResult>(path);
+  const scenarioLabel = series.scenarios[request.scenario];
+  useEffect(() => {
+    reportAssistantContext({
+      portfolio_id: portfolio, series_id: series.id, scenario: request.scenario || undefined,
+      before: request.before || undefined, after: request.after || undefined, method: request.method,
+    }, scenarioLabel);
+    return () => reportAssistantContext(null);
+  }, [portfolio, series.id, request, scenarioLabel, reportAssistantContext]);
+  function apply({ scenario, before, after, method }: Selection) {
+    onApply({ portfolio, series: series.id, scenario, before, after }, method);
+  }
   return <>
     <section className={p.panel} aria-labelledby="factor-filters">
       <h2 className={s.sectionTitle} id="factor-filters">Параметры анализа</h2>
-      <form className={`${p.fieldsRow} ${p.search}`} onSubmit={(event) => { event.preventDefault(); if (valid) setRequest(draft); }}>
+      <form className={`${p.fieldsRow} ${p.search}`} onSubmit={(event) => { event.preventDefault(); if (valid) apply(draft); }}>
         {sources}
         <label>Метод<select value={draft.method} onChange={(event) =>
           setDraft({ ...draft, method: event.target.value as Method })}>
           <option value="direct">Калькулятор + значения Шепли</option>
           {model && <option value="model">CatBoost + TreeSHAP</option>}
         </select></label>
-        <label>Стресс<select value={draft.scenario} onChange={(event) => setDraft({ ...draft, scenario: event.target.value })}>
+        <label>Стресс<select aria-label="Стресс" value={draft.scenario} onChange={(event) => setDraft({ ...draft, scenario: event.target.value })}>
+          <option value="" disabled>Выберите стресс</option>
           {scenarios.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
-        <label>Первая дата<select value={draft.before} onChange={(event) => setDraft({ ...draft, before: event.target.value })}>
+        <label>Первая дата<select aria-label="Первая дата" value={draft.before}
+          onChange={(event) => setDraft({ ...draft, before: event.target.value })}>
+          {!series.dates.includes(draft.before) && <option value={draft.before}>{formatDate(draft.before)} · нет оценки</option>}
           {series.dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
         </select></label>
-        <label>Вторая дата<select value={draft.after} onChange={(event) => setDraft({ ...draft, after: event.target.value })}>
+        <label>Вторая дата<select aria-label="Вторая дата" value={draft.after}
+          onChange={(event) => setDraft({ ...draft, after: event.target.value })}>
+          {!series.dates.includes(draft.after) && <option value={draft.after}>{formatDate(draft.after)} · нет оценки</option>}
           {series.dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
         </select></label>
         <button className={p.submit} disabled={!valid}>Рассчитать</button>
@@ -227,50 +245,80 @@ function AnalysisControls({ portfolio, series, model, initial, sources }: {
     {path && !data && !error && <p role="status">{request.method === 'model'
       ? 'Рассчитываем вклады TreeSHAP…' : 'Рассчитываем вклады Шепли…'}</p>}
     {error && <LoadError error={error} retry={retry} />}
-    {monthly && <PeriodResult key={context} result={monthly} current={Boolean(data)}
-      monthly={<Monthly result={monthly} select={select} />} />}
+    {data && <PeriodResult result={data} monthly={<Monthly result={data}
+      select={(before, after) => apply({ ...request, before, after })} />} />}
   </>;
 }
 
-function SourceSeries({ sources, portfolio, initialSeries, initial, portfolioControl }: {
-  sources: AnalysisSources; portfolio: string; initialSeries?: string; initial: Partial<Selection>; portfolioControl: ReactNode;
+function SourceSeries({ sources, portfolio, context, method, portfolioControl, onApply, reportAssistantContext }: {
+  sources: AnalysisSources; portfolio: string; context: PortfolioContext; method: Method;
+  portfolioControl: ReactNode; onApply: Apply;
+  reportAssistantContext: ReportAssistantContext;
 }) {
-  const [choice, setChoice] = useState(initialSeries);
-  const series = sources.series.find(({ id }) => id === choice) ?? sources.series[0];
+  const [choice, setChoice] = useState(context.series);
+  const series = choice ? sources.series.find(({ id }) => id === choice) : sources.series[0];
   const model = sources.portfolios.some(({ id, model }) => id === portfolio && model);
+  const initial = choice === context.series ? { ...context, method } : { scenario: context.scenario, method };
   const sourceControls = <>
     {portfolioControl}
-    {series && (
-      <label>Кривые и сценарии<select value={series?.id} onChange={(event) => setChoice(event.target.value)}>
+    {sources.series.length > 0 && (
+      <label>Кривые и сценарии<select value={series?.id ?? ''} onChange={(event) => setChoice(event.target.value)}>
+        {!series && <option value="" disabled>Выберите доступную серию</option>}
         {sources.series.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></label>
     )}
   </>;
   return series && series.dates.length >= 2 && Object.keys(series.scenarios).length > 0
-    ? <AnalysisControls key={series.id} portfolio={portfolio} series={series} model={model} initial={initial} sources={sourceControls} />
+    ? <AnalysisControls key={series.id} portfolio={portfolio} series={series} model={model} initial={initial}
+      sources={sourceControls} onApply={onApply} reportAssistantContext={reportAssistantContext} />
+    : <>
+      <section className={p.panel}>
+        <div className={p.fieldsRow}>{sourceControls}</div>
+        <p>В этой серии пока нет двух сопоставимых срезов со стресс-оценками.</p>
+      </section>
+      {context.run && <RunFactors context={context} />}
+    </>;
+}
+
+function RunFactors({ context }: { context: PortfolioContext }) {
+  const { run: id } = context;
+  const { data: run, error, retry } = useCase1Resource<Run>(id ? runPath(id) : null);
+  if (error) return <LoadError error={error} retry={retry} />;
+  if (!run) return <p role="status">Загрузка расчёта…</p>;
+  const scenario = context.scenario ?? scenarioForRun(run);
+  const change = scenario ? run.summary?.dnpv?.[scenario] : undefined;
+  const label = scenario && (run.summary?.market?.scenarios ?? run.summary?.curve_source?.scenarios)?.[scenario];
+  return change ? <DnpvBreakdown change={change} label={label || 'Выбранный стресс'} parameters={run.parameters} />
     : <section className={p.panel}>
-      <div className={p.fieldsRow}>{sourceControls}</div>
-      <p>В этой истории пока нет двух сопоставимых срезов со стресс-оценками.</p>
+      <p>Для выбранной кривой нет dNPV. Выберите стресс в обзоре.</p>
+      <a className={p.download} href={workspaceHash('npv', context)}>К обзору</a>
     </section>;
 }
 
-export default function DnpvAnalysis({ portfolio: initialPortfolio, series, scenario, before, after }: {
-  portfolio?: string; series?: string; scenario?: string; before?: string; after?: string;
+export default function DnpvAnalysis({ context, method, onApply, onPortfolio, reportAssistantContext }: {
+  context: PortfolioContext; method: string | null; onApply: Apply; onPortfolio: (id: string) => void;
+  reportAssistantContext: ReportAssistantContext;
 }) {
-  const [portfolio, setPortfolio] = useState(initialPortfolio ?? demoPortfolio);
-  const source = useCase1Resource<AnalysisSources>(`${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio)}`);
+  const portfolio = context.portfolio ?? (context.run ? undefined : demoPortfolio);
+  const source = useCase1Resource<AnalysisSources>(portfolio
+    ? `${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio)}` : null);
   const portfolios = (source.data ?? source.previous?.data)?.portfolios ?? [];
   const portfolioControl = portfolios.length > 0 && <label>Портфель
-    <select value={portfolio} onChange={(event) => setPortfolio(event.target.value)}>
+    <select aria-label="Портфель" value={portfolio} onChange={(event) => onPortfolio(event.target.value)}>
       {portfolios.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
     </select>
   </label>;
   return <div className={p.layout}>
-    <h1 className={s.title}>Факторный анализ dNPV</h1>
+    <h1 className={s.title}>Факторы dNPV</h1>
+    {!portfolio && <>
+      <RunFactors context={context} />
+      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Открыть демопортфель</a>
+    </>}
     {!source.data && portfolioControl && <section className={p.panel}><div className={p.fieldsRow}>{portfolioControl}</div></section>}
-    {!source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}
+    {portfolio && !source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}
     {source.error && <LoadError error={source.error} retry={source.retry} />}
-    {source.data && <SourceSeries key={portfolio} sources={source.data} portfolio={portfolio} portfolioControl={portfolioControl}
-      initialSeries={series} initial={{ scenario, before, after }} />}
+    {portfolio && source.data && <SourceSeries sources={source.data} portfolio={portfolio} portfolioControl={portfolioControl}
+      context={context} method={method === 'model' ? 'model' : 'direct'} onApply={onApply}
+      reportAssistantContext={reportAssistantContext} />}
   </div>;
 }

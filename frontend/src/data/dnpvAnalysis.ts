@@ -67,7 +67,3 @@ const labels: Record<string, string> = {
 
 export const factorLabel = (key: string) => labels[key] ?? key;
 export const productLabel = (key: string | null) => key === 'DEPOSIT' ? 'Депозиты' : key ?? '—';
-
-export function factorAnalysisHash(portfolio: string, series: string, scenario: string, before: string, after: string) {
-  return '#dnpv-factors?' + new URLSearchParams({ portfolio, series, scenario, before, after });
-}

@@ -87,6 +87,7 @@ export interface SensitivityCheck {
 }
 
 export interface DealSensitivity {
+  assistant_snapshot?: string;
   source: { file: string; sheet?: string };
   market?: { curve_date: string; quote_time: string; scenario_version: string };
   deal: {

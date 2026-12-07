@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { dynamicsHash, initialPortfolioRunId, runPath } from './data/case1';
-import type { DealPage, DealPaymentPage, PaymentPeriod, Run } from './data/case1';
+import type { ReportAssistantContext } from './data/assistant';
+import { initialPortfolioRunId, runPath } from './data/case1';
+import type { DealPage, DealPaymentPage, PaymentPeriod, RecentRuns, Run } from './data/case1';
+import { contextFromRun, scenarioForRun, workspaceHash } from './data/portfolioContext';
+import type { PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
 import { currencyAmount } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { DealTable, DnpvMetrics, Effects, LoadError, PageControls, ReportDateSelect } from './PortfolioTables';
+import PortfolioPayments from './PortfolioPayments';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
 
@@ -15,9 +19,10 @@ function validDealId(value: string) {
   return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
-function DealPayments({ run, id, scenario, stress }: { run: Run; id: string; scenario: string; stress?: string }) {
+function DealPayments({ run, id, scenario, stress, period, onPeriod }: {
+  run: Run; id: string; scenario: string; stress?: string; period: PaymentPeriod; onPeriod: (period: PaymentPeriod) => void;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [period, setPeriod] = useState<PaymentPeriod>('after');
   const [offset, setOffset] = useState(0);
   const path = `${runPath(run.id)}/deals/${encodeURIComponent(id)}/payments`;
   const { data: page, error, retry, previous } = useCase1Resource<DealPaymentPage>(
@@ -33,7 +38,7 @@ function DealPayments({ run, id, scenario, stress }: { run: Run; id: string; sce
   return <section className={p.panel} aria-labelledby="selected-deal" aria-busy={!page && !error}>
     <h2 className={s.sectionTitle} id="selected-deal" ref={heading} tabIndex={-1}>Сделка №{id}</h2>
     <div className={p.fieldsRow}>
-      <ReportDateSelect run={run} period={period} onChange={(next) => { setPeriod(next); setOffset(0); }} />
+      <ReportDateSelect run={run} period={period} onChange={(next) => { onPeriod(next); setOffset(0); }} />
       {page && !page.closed && page.total > 0 && <a className={p.download} href={`${path}.csv?period=${period}`} download>
         Скачать график для Excel (CSV)
       </a>}
@@ -65,28 +70,34 @@ function DealPayments({ run, id, scenario, stress }: { run: Run; id: string; sce
   </section>;
 }
 
-function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initialDeal?: string; initialScenario?: string }) {
-  const [selected, setSelected] = useState(initialDeal);
+function CompletedDeals({ run, selected, scenario, onContext, reportAssistantContext }: {
+  run: Run; selected?: string; scenario: string; onContext: (next: PortfolioContext, deal?: string) => void;
+  reportAssistantContext: ReportAssistantContext;
+}) {
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
   const [searchError, setSearchError] = useState('');
+  const [portfolioPeriod, setPortfolioPeriod] = useState<PaymentPeriod>('after');
+  const [dealDate, setDealDate] = useState<{ id: string; period: PaymentPeriod }>();
+  const dealPeriod = dealDate && dealDate.id === selected ? dealDate.period : 'after';
+  const paymentPeriod = selected ? dealPeriod : portfolioPeriod;
   const scenarios = run.summary?.market?.scenarios ?? run.summary?.curve_source?.scenarios;
-  const [scenario, setScenario] = useState(initialScenario && scenarios && Object.hasOwn(scenarios, initialScenario)
-    ? initialScenario : Object.keys(scenarios ?? {})[0] ?? '');
   const attributions = run.summary?.dnpv;
   const stress = attributions?.[scenario] ? scenario : undefined;
-  const portfolio = run.parameters.input === 'uploaded' ? run.parameters.portfolio_id : undefined;
+  const context = contextFromRun(run, scenario);
   const path = `${runPath(run.id)}/deals?${filter ? `deal_id=${encodeURIComponent(filter)}&` : ''}`;
   const { data: page, error, retry, previous } = useCase1Resource<DealPage>(`${path}offset=${offset}&limit=${pageSize}`);
   const total = page?.total ?? (previous?.path.startsWith(`${path}offset=`) ? previous.data?.total : undefined);
 
+  const scenarioLabel = scenarios?.[scenario];
+  useEffect(() => {
+    const label = [selected ? `Сделка №${selected}` : undefined, scenarioLabel].filter(Boolean).join(' · ');
+    reportAssistantContext({ deal_id: selected, payment_period: paymentPeriod }, label || undefined);
+  }, [selected, paymentPeriod, scenarioLabel, reportAssistantContext]);
+
   function selectDeal(id: string) {
-    setSelected(id);
-    const params = new URLSearchParams({ run: run.id, deal: id });
-    if (scenarios) params.set('scenario', scenario);
-    if (portfolio) params.set('portfolio', portfolio);
-    window.history.replaceState(null, '', `#portfolio-deals?${params}`);
+    onContext(context, id);
     if (id === selected) document.getElementById('selected-deal')?.focus();
   }
 
@@ -103,11 +114,10 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
   }
 
   return <>
-    <div><a className={p.download} href={dynamicsHash(run.id, portfolio, scenario)}>К сравнению дат</a></div>
     <section className={p.panel} aria-labelledby="portfolio-deal-list">
       <h2 className={s.sectionTitle} id="portfolio-deal-list">Список сделок</h2>
-      <p className={p.subtle}>Отчётные даты {formatDate(run.parameters.before_date)} и {formatDate(run.parameters.after_date)}
-        {' · '}сделок в портфеле {run.parameters.count}</p>
+      <p className={p.subtle}>{context.portfolio ?? 'Синтетический портфель'} · {formatDate(run.parameters.before_date)}
+        {' → '}{formatDate(run.parameters.after_date)} · {run.parameters.count} сделок</p>
       <form className={`${p.fieldsRow} ${p.search}`} onSubmit={findDeal}>
         <label>Номер сделки<input type="search" inputMode="numeric" value={search} onChange={(event) => {
           setSearch(event.target.value);
@@ -120,7 +130,8 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
       </form>
       {searchError && <p role="alert">{searchError}</p>}
       {scenarios && <div className={p.fieldsRow}>
-        <label>Кривая для сравнения<select value={scenario} onChange={(event) => setScenario(event.target.value)}>
+        <label>Кривая для сравнения<select aria-label="Кривая для сравнения" value={scenario} onChange={(event) =>
+          onContext(contextFromRun(run, event.target.value), selected)}>
           {Object.entries(scenarios).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select></label>
       </div>}
@@ -133,28 +144,42 @@ function CompletedDeals({ run, initialDeal, initialScenario }: { run: Run; initi
           pageSize={pageSize} count={Math.min(pageSize, total - offset)} onChange={setOffset} />}
       </div>
     </section>
-    {selected && <DealPayments key={selected} run={run} id={selected} scenario={scenario} stress={stress} />}
+    {selected && <DealPayments key={selected} run={run} id={selected} scenario={scenario} stress={stress}
+      period={dealPeriod} onPeriod={(period) => setDealDate({ id: selected, period })} />}
+    <PortfolioPayments run={run} period={portfolioPeriod} onPeriod={setPortfolioPeriod} />
   </>;
 }
 
-export default function PortfolioDeals() {
-  const [params] = useState(() => new URLSearchParams(window.location.hash.split('?')[1]));
-  const [runId] = useState(() => params.get('run') || initialPortfolioRunId());
+export default function PortfolioDeals({ context, deal, onContext, reportAssistantContext }: {
+  context: PortfolioContext; deal: string | null; onContext: (next: PortfolioContext, deal?: string) => void;
+  reportAssistantContext: ReportAssistantContext;
+}) {
+  const unscoped = !context.run && !context.portfolio && !context.before && !context.after;
+  const legacyRun = unscoped ? initialPortfolioRunId() : null;
+  const latest = useCase1Resource<RecentRuns>(unscoped && !legacyRun ? '/api/case1/runs?limit=1' : null);
+  const runId = context.run ?? legacyRun ?? latest.data?.items[0]?.id;
   const { data: run, error, retry } = useCase1Resource<Run>(runId ? runPath(runId) : null);
-  const deal = params.get('deal');
+  const selected = deal && validDealId(deal) ? deal : undefined;
+  const scenario = run ? scenarioForRun(run, context.scenario) : undefined;
+
+  useEffect(() => {
+    if (run) onContext(contextFromRun(run, scenario), selected);
+  }, [run, scenario, selected, onContext]);
 
   return <div className={p.layout}>
-    <h1 className={s.title}>Сделки портфеля</h1>
-    {run?.status === 'completed' ? <CompletedDeals run={run} initialDeal={deal && validDealId(deal) ? deal : undefined}
-      initialScenario={params.get('scenario') ?? undefined} /> : <section className={p.panel} aria-label="Статус расчёта">
+    <h1 className={s.title}>Сделки и платежи</h1>
+    {run?.status === 'completed' ? <CompletedDeals key={run.id} run={run} selected={selected}
+      scenario={scenario ?? ''} onContext={onContext} reportAssistantContext={reportAssistantContext} />
+      : <section className={p.panel} aria-label="Статус расчёта">
+      {latest.error && <LoadError error={latest.error} retry={latest.retry} />}
       {error && <LoadError error={error} retry={retry} />}
-      {!runId && <p>Сначала рассчитайте портфель.</p>}
-      {runId && !run && !error && <p role="status">Загрузка расчёта…</p>}
+      {!runId && (!unscoped || latest.data) && <p>Сравните выбранные даты в обзоре, чтобы открыть сделки и платежи.</p>}
+      {((runId && !run && !error) || (unscoped && !runId && !latest.data && !latest.error)) &&
+        <p role="status">Загрузка расчёта…</p>}
       {run?.status === 'running' && <p role="status">Расчёт выполняется. Список сделок появится после завершения.</p>}
       {run?.status === 'failed' && <p role="alert">Расчёт завершился ошибкой. {run.error}</p>}
       <div className={p.actions}>
-        <a className={p.download} href={dynamicsHash(runId ?? undefined, params.get('portfolio') ?? undefined,
-          params.get('scenario') ?? undefined)}>К динамике портфеля</a>
+        <a className={p.download} href={workspaceHash('npv', context)}>К обзору портфеля</a>
         {run?.status === 'running' && <button className={s.retryButton} type="button" onClick={retry}>Проверить статус</button>}
       </div>
     </section>}

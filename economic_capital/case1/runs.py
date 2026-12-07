@@ -219,7 +219,7 @@ class RunStore:
                 "currency": schedule["currency"] if schedule else None, "total": len(rows),
                 "items": rows[offset:end]}
 
-    def payment_overview(self, run: dict, period: str) -> dict:
+    def payment_overview(self, run: dict, period: str, *, save_cache: bool = True) -> dict:
         run_id = run["id"]
         with self.connect() as db:
             row = db.execute("SELECT overview FROM payment_overviews WHERE run_id = ?", (run_id,)).fetchone()
@@ -252,6 +252,8 @@ class RunStore:
                             overviews[key].add(schedule["currency"], date.fromisoformat(payment["date"]),
                                                Decimal(payment["principal"]), Decimal(payment["interest"]))
                 last_deal_id = rows[-1]["deal_id"]
+            if not save_cache:
+                return overviews[period].to_dict(run["summary"]["currency"])
             with self.connect() as db:
                 result = self._save_overviews(db, run_id, overviews, run["summary"]["currency"])
             return result[period]

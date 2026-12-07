@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { ReportAssistantContext } from './data/assistant';
 import { dynamicsHash, requestCase1 } from './data/case1';
-import { factorAnalysisHash } from './data/dnpvAnalysis';
+import { workspaceHash } from './data/portfolioContext';
 import type { HistorySeries, PortfolioHistoryData, Run } from './data/case1';
 import { case1Error } from './data/useCase1Resource';
 import { currencyAmount } from './domain/portfolio';
@@ -19,10 +20,13 @@ function seriesLabel(series: HistorySeries) {
 
 type OpenComparison = (id: string, portfolio: string, scenario: string) => void;
 
-function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, filters, onCompare }: {
-  series: HistorySeries; portfolio: string; selectedRun?: Run; initialScenario?: string; busy: boolean;
-  filters: ReactNode;
+function SeriesHistory({
+  series, portfolio, comparison, firstDate, secondDate, initialScenario, busy, filters, onCompare, onAssistantHistory,
+}: {
+  series: HistorySeries; portfolio: string; firstDate?: string; secondDate?: string; initialScenario?: string; busy: boolean;
+  filters: ReactNode; comparison?: Run;
   onCompare: OpenComparison;
+  onAssistantHistory: ReportAssistantContext;
 }) {
   const { points } = series;
   const scenarios = Object.entries(series.scenarios).filter(([id]) => points.some((point) => point.stresses[id] !== undefined));
@@ -31,13 +35,22 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
   const [secondChoice, setSecond] = useState<string>();
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const before = points.find((point) => point.report_date === (firstChoice ?? selectedRun?.parameters.before_date))
+  const before = points.find((point) => point.report_date === (firstChoice ?? firstDate))
     ?? points.at(-2) ?? points[0];
-  const after = points.find((point) => point.report_date === (secondChoice ?? selectedRun?.parameters.after_date))
+  const after = points.find((point) => point.report_date === (secondChoice ?? secondDate))
     ?? points.at(-1);
   const first = before?.report_date ?? '';
   const second = after?.report_date ?? '';
+  const matchingRun = comparison && first === comparison.parameters.before_date && second === comparison.parameters.after_date
+    ? comparison.id : undefined;
   const metric = scenario ? 'dNPV' : 'PV будущих потоков';
+  useEffect(() => {
+    onAssistantHistory({
+      history_series_id: series.id, history_scenario: scenario || 'base',
+      history_before: first || undefined, history_after: second || undefined,
+    });
+    return () => onAssistantHistory(null);
+  }, [series.id, scenario, first, second, onAssistantHistory]);
   const dates = new Map(points.map((point) => [point.report_date, point]));
   const values = [...dates.keys(), ...series.missing_dates].sort().map((date) => {
     const point = dates.get(date);
@@ -66,11 +79,19 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
 
   return <>
     <div className={layout.historyGrid}>
+      <div className={layout.historyVisual}>
+        <h3 className={layout.chartTitle}>{scenario ? `dNPV · ${series.scenarios[scenario]}` : metric}</h3>
+        <div className={p.historyChart}>
+          <Suspense fallback={<p role="status">Загрузка графика…</p>}>
+            <HistoryChart points={values} metric={metric} currency={series.currency} />
+          </Suspense>
+        </div>
+      </div>
       <form className={layout.historyControls} onSubmit={(event) => { event.preventDefault(); void compare(); }}>
         {filters}
         <div className={p.fieldsRow}>
-          <label>Показатель
-            <select aria-label="Показатель" value={scenario} onChange={(event) => setScenario(event.target.value)}>
+          <label>Показатель на графике
+            <select aria-label="Показатель на графике" value={scenario} onChange={(event) => setScenario(event.target.value)}>
               <option value="">PV будущих потоков, база</option>
               {scenarios.map(([id, label]) => <option key={id} value={id}>dNPV · {label}</option>)}
             </select>
@@ -93,19 +114,13 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
             {submitting ? 'Запускаем сравнение…' : 'Сравнить даты'}
           </button>
           {scenario && first < second && <a className={p.download}
-            href={factorAnalysisHash(portfolio, series.id, scenario, first, second)}>Объяснить изменение dNPV</a>}
+            href={workspaceHash('dnpv-factors', {
+              run: matchingRun, portfolio, series: series.id, scenario, before: first, after: second,
+            })}>Объяснить изменение dNPV</a>}
         </div>
         {first >= second && <p className={layout.context}>Выберите вторую дату позже первой.</p>}
         {error && <p role="alert">{error}</p>}
       </form>
-      <div className={layout.historyVisual}>
-        <h3 className={layout.chartTitle}>{scenario ? `dNPV · ${series.scenarios[scenario]}` : metric}</h3>
-        <div className={p.historyChart}>
-          <Suspense fallback={<p role="status">Загрузка графика…</p>}>
-            <HistoryChart points={values} metric={metric} currency={series.currency} />
-          </Suspense>
-        </div>
-      </div>
     </div>
     <details>
       <summary className={p.sectionToggle}>Оценки по датам</summary>
@@ -126,15 +141,20 @@ function SeriesHistory({ series, portfolio, selectedRun, initialScenario, busy, 
   </>;
 }
 
-export default function PortfolioHistory({ history, portfolio, run, initialScenario, busy, fallback, onCompare }: {
-  history?: PortfolioHistoryData; portfolio?: string; run?: Run; initialScenario?: string; busy: boolean; fallback?: ReactNode;
+export default function PortfolioHistory({
+  history, portfolio, run, initialScenario, initialSeries, initialBefore, initialAfter, busy, fallback, metric, onCompare,
+  onAssistantHistory,
+}: {
+  history?: PortfolioHistoryData; portfolio?: string; run?: Run; initialScenario?: string; busy: boolean;
+  fallback?: ReactNode; metric?: string; initialSeries?: string; initialBefore?: string; initialAfter?: string;
   onCompare: OpenComparison;
+  onAssistantHistory: ReportAssistantContext;
 }) {
   const [seriesId, setSeriesId] = useState('');
   const runSeries = run?.summary?.history_series
     ?? (run?.parameters.input === 'uploaded' ? run.parameters.series : undefined);
   const series = history?.series.find(({ id }) => id === seriesId)
-    ?? history?.series.find((item) => item.id === runSeries)
+    ?? history?.series.find((item) => item.id === (initialSeries ?? runSeries))
     ?? history?.series[0];
   const available = history?.portfolios ?? [];
   const portfolios = portfolio && history && !available.includes(portfolio) ? [...available, portfolio] : available;
@@ -160,13 +180,20 @@ export default function PortfolioHistory({ history, portfolio, run, initialScena
       {hasSeries || !fallback ? 'История и сравнение дат' : 'Сравнение двух дат'}
     </h2>
     {series && portfolio ? <SeriesHistory key={series.id} series={series} portfolio={portfolio} filters={filters}
-      selectedRun={series.id === runSeries ? run : undefined} initialScenario={initialScenario}
+      onAssistantHistory={onAssistantHistory}
+      comparison={series.id === runSeries && run?.status === 'completed' ? run : undefined}
+      firstDate={series.id === (initialSeries ?? runSeries) ? initialBefore ?? run?.parameters.before_date : undefined}
+      secondDate={series.id === (initialSeries ?? runSeries) ? initialAfter ?? run?.parameters.after_date : undefined}
+      initialScenario={initialScenario}
       busy={busy} onCompare={onCompare} /> : <div className={fallback && portfolios.length ? layout.historyGrid : layout.historyControls}>
       {portfolios.length > 0 && <div className={layout.historyControls}>
         {filters}
         {portfolio && !series && <p className={layout.context}>Для этого портфеля пока нет рассчитанной истории.</p>}
       </div>}
-      {fallback && <div className={layout.historyVisual}><h3 className={layout.chartTitle}>PV будущих потоков</h3>{fallback}</div>}
+      {fallback && <div className={layout.historyVisual}>
+        <h3 className={layout.chartTitle}>{metric === 'dNPV' ? 'dNPV на отчётные даты' : 'PV будущих потоков'}</h3>
+        {fallback}
+      </div>}
     </div>}
   </section>;
 }

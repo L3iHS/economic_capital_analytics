@@ -5,15 +5,15 @@
 
 .panel {
   min-width: 0;
-  padding: clamp(14px, 2.5vw, 28px);
+  padding: clamp(12px, 1.4vw, 18px);
   border: 1px solid var(--color-rule);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   background: var(--color-surface);
 }
 
 .fields {
   display: grid;
-  gap: 18px;
+  gap: 14px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -22,21 +22,70 @@
 .fieldsRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px 24px;
+  gap: 10px 14px;
 }
 
 .fieldsRow label, .progress {
   display: grid;
-  gap: 5px;
+  align-content: start;
+  color: var(--color-secondary);
+  font-size: .875rem;
+  gap: 4px;
 }
 
 .fieldsRow input, .fieldsRow select {
   width: 100%;
-  min-height: 44px;
+  min-height: 38px;
   padding: 6px 10px;
-  background: var(--color-navigation);
+  background: var(--color-background);
   border: 1px solid var(--color-control);
   border-radius: 6px;
+  color: var(--color-text);
+}
+
+.filePicker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-control);
+  border-radius: 6px;
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+.filePicker svg {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.filePicker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filePicker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+:root:not([data-pointer-input]) .filePicker:has(input:focus-visible) {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+
+.filePicker:has(:disabled) {
+  opacity: .6;
+}
+
+.filePicker input:disabled {
+  cursor: not-allowed;
 }
 
 .fields summary {
@@ -49,13 +98,18 @@
 }
 
 .submit {
-  min-height: 44px;
+  min-height: 38px;
   padding: 8px 16px;
   color: var(--color-background);
-  background: var(--color-accent);
-  border: 1px solid var(--color-accent);
+  background: var(--color-primary-action);
+  border: 1px solid var(--color-primary-action);
   border-radius: 6px;
   font-weight: 600;
+  transition: filter var(--transition-quick);
+}
+
+.submit:not(:disabled):hover {
+  filter: brightness(1.09);
 }
 
 .submit:disabled {
@@ -64,14 +118,14 @@
 
 .progress progress {
   width: min(100%, 360px);
-  accent-color: var(--color-positive);
+  accent-color: var(--color-accent);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
+  gap: 8px 14px;
 }
 
 .actions span, .subtle {
@@ -81,8 +135,8 @@
 .metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
-  gap: 12px 24px;
-  margin: 18px 0;
+  gap: 8px 16px;
+  margin: 12px 0;
 }
 
 .metrics dt {
@@ -139,7 +193,7 @@
 }
 
 .historyChart {
-  height: clamp(240px, 28vw, 310px);
+  height: clamp(220px, 23vw, 290px);
 }
 
 .fieldsRow label {
@@ -150,6 +204,11 @@
   width: fit-content;
   cursor: pointer;
   font-weight: 600;
+  transition: color var(--transition-quick);
+}
+
+.sectionToggle:hover {
+  color: var(--color-accent);
 }
 
 .factorDetail {
@@ -157,26 +216,26 @@
 }
 
 details[open] > .sectionToggle {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .search {
   align-items: end;
-  margin-bottom: 16px;
+  margin: 8px 0 12px;
 }
 
 .download {
   align-self: end;
-  min-height: 40px;
-  padding: 7px 0;
-  color: var(--color-text);
+  min-height: 34px;
+  padding: 5px 0;
+  color: var(--color-accent);
   text-underline-offset: 3px;
 }
 
 .tableScroll {
   overflow: auto;
   max-height: 28rem;
-  margin: 12px 0;
+  margin: 9px 0;
 }
 
 .tableScroll table {
@@ -190,7 +249,7 @@ details[open] > .sectionToggle {
 }
 
 .tableScroll th, .tableScroll td {
-  padding: 8px 12px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--color-rule);
   text-align: right;
   white-space: nowrap;
@@ -203,6 +262,10 @@ details[open] > .sectionToggle {
 .tableScroll thead th {
   color: var(--color-secondary);
   font-weight: 600;
+}
+
+.tableScroll tbody tr:hover, .tableScroll tr:has([aria-current="true"]) {
+  background: var(--color-hover);
 }
 
 .paymentRows thead th {

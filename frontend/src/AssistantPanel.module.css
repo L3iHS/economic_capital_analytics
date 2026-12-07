@@ -1,0 +1,218 @@
+.panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 6;
+  width: min(100%, var(--assistant-width));
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid var(--color-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.panel[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  animation: slide-in var(--transition-quick) both;
+}
+
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.panel::backdrop {
+  background: #0006;
+}
+
+.header {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+.header p {
+  margin: 3px 0 0;
+  color: var(--color-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.header button, .composer button {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-secondary);
+  transition: background-color var(--transition-quick), color var(--transition-quick);
+}
+
+.header button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.transcript {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+}
+
+.prompts {
+  display: grid;
+  gap: 7px;
+}
+
+.prompts button {
+  display: flex;
+  min-height: 38px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-control);
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--transition-quick);
+}
+
+.prompts button:hover {
+  background: var(--color-hover);
+}
+
+.prompts svg {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.turn {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.question, .answer {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.question {
+  max-width: 90%;
+  justify-self: end;
+  padding: 8px 11px;
+  border-radius: 8px 8px 3px 8px;
+  background: var(--color-elevated);
+}
+
+.answer p, .pending, .error {
+  margin: 0;
+}
+
+.references {
+  margin-top: 7px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.references ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.references a {
+  color: var(--color-primary-action);
+  text-underline-offset: 3px;
+}
+
+.mode {
+  color: var(--color-secondary);
+  font-size: 11px;
+}
+
+.pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-secondary);
+}
+
+.pending svg {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(1turn); }
+}
+
+.error {
+  color: var(--color-negative);
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-rule);
+}
+
+.composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 54px;
+  max-height: 132px;
+  resize: vertical;
+  padding: 7px 9px;
+  border: 1px solid var(--color-control);
+  border-radius: 6px;
+  background: var(--color-background);
+}
+
+.composer button {
+  background: var(--color-primary-action);
+  color: var(--color-background);
+}
+
+.composer button:disabled {
+  opacity: .45;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .panel {
+    width: 100%;
+    border-left: 0;
+  }
+}

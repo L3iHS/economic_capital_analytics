@@ -1,11 +1,25 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { FileUp } from 'lucide-react';
 import { requestCase1 } from './data/case1';
 import { case1Error } from './data/useCase1Resource';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
 
 const maxBytes = 4 * 1024 * 1024;
+
+function SnapshotFile({ name, label }: { name: string; label: string }) {
+  const [filename, setFilename] = useState('');
+  return <label>
+    {label}
+    <span className={p.filePicker}>
+      <input type="file" name={name} accept=".csv,text/csv" aria-label={label} required
+        onChange={(event) => setFilename(event.target.files?.[0]?.name ?? '')} />
+      <FileUp size={15} aria-hidden="true" />
+      <span title={filename || undefined} aria-hidden="true">{filename || 'Выбрать CSV'}</span>
+    </span>
+  </label>;
+}
 
 export default function PortfolioUpload({ portfolio, busy, onStart }: {
   portfolio?: string; busy: boolean; onStart: (id: string, portfolio: string) => void;
@@ -39,8 +53,6 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
         before_date: beforeDate, after_date: afterDate, before_csv, after_csv,
       });
       formElement.reset();
-      const panel = formElement.closest('details');
-      if (panel) panel.open = false;
       onStart(started.id, portfolioId);
     } catch (reason) {
       setError(case1Error(reason));
@@ -49,8 +61,8 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
     }
   }
 
-  return <details className={p.panel} id="portfolio-upload">
-    <summary className={p.sectionToggle}>Загрузить отчётные срезы</summary>
+  return <section className={p.panel} aria-labelledby="portfolio-upload">
+    <h2 className={s.sectionTitle} id="portfolio-upload">Загрузить отчётные срезы</h2>
     <form onSubmit={(event) => { void submit(event); }}>
       <fieldset className={p.fields} disabled={busy || submitting}>
         <div className={p.fieldsRow}>
@@ -68,16 +80,16 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
         </div>
         <div className={p.fieldsRow}>
           <label>Первая дата<input type="date" name="before_date" max="9969-12-31" required /></label>
-          <label>CSV первого среза<input type="file" name="before_csv" accept=".csv,text/csv" required /></label>
+          <SnapshotFile name="before_csv" label="CSV первого среза" />
         </div>
         <div className={p.fieldsRow}>
           <label>Вторая дата<input type="date" name="after_date" max="9969-12-31" required /></label>
-          <label>CSV второго среза<input type="file" name="after_csv" accept=".csv,text/csv" required /></label>
+          <SnapshotFile name="after_csv" label="CSV второго среза" />
         </div>
         <div><button className={p.submit}>Загрузить и рассчитать</button></div>
       </fieldset>
       {submitting && <p role="status">Отправляем срезы…</p>}
       {error && <p className={s.notice} role="alert">{error}</p>}
     </form>
-  </details>;
+  </section>;
 }
