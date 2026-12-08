@@ -1,8 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import createPlotlyComponent from 'react-plotly.js/factory';
-import Plotly from 'plotly.js-finance-dist-min';
-
-export const Plot = createPlotlyComponent(Plotly);
+export { default as Plot } from './Plot';
 
 function subscribeResize(callback: () => void) {
   window.addEventListener('resize', callback);

@@ -6,12 +6,13 @@ import type { DealPage, DealPaymentPage, PaymentPeriod, RecentRuns, Run } from '
 import { contextFromRun, scenarioForRun, workspaceHash } from './data/portfolioContext';
 import type { PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
-import { currencyAmount } from './domain/portfolio';
+import { currencyAmount, displayCurveName } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { DealTable, DnpvMetrics, Effects, LoadError, PageControls, ReportDateSelect } from './PortfolioTables';
 import PortfolioPayments from './PortfolioPayments';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import layout from './PortfolioDynamics.module.css';
 
 const pageSize = 50;
 
@@ -37,11 +38,13 @@ function DealPayments({ run, id, scenario, stress, period, onPeriod }: {
 
   return <section className={p.panel} aria-labelledby="selected-deal" aria-busy={!page && !error}>
     <h2 className={s.sectionTitle} id="selected-deal" ref={heading} tabIndex={-1}>Сделка №{id}</h2>
-    <div className={p.fieldsRow}>
+    <div className={`${p.fieldsRow} ${layout.dealToolbar}`}>
       <ReportDateSelect run={run} period={period} onChange={(next) => { onPeriod(next); setOffset(0); }} />
       {page && !page.closed && page.total > 0 && <a className={p.download} href={`${path}.csv?period=${period}`} download>
         Скачать график для Excel (CSV)
       </a>}
+      {total !== undefined && total > 0 && <PageControls kind="платежей" offset={offset} total={total} pageSize={pageSize}
+        count={Math.min(pageSize, total - offset)} onChange={setOffset} />}
     </div>
     {error && <LoadError error={error} retry={retry} />}
     {!page && !error && <p role="status">Загрузка платежей…</p>}
@@ -65,8 +68,6 @@ function DealPayments({ run, id, scenario, stress, period, onPeriod }: {
             </table>
           </div>}
     </>}
-    {total !== undefined && total > 0 && <PageControls kind="платежей" offset={offset} total={total} pageSize={pageSize}
-      count={Math.min(pageSize, total - offset)} onChange={setOffset} />}
   </section>;
 }
 
@@ -92,7 +93,8 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
 
   const scenarioLabel = scenarios?.[scenario];
   useEffect(() => {
-    const label = [selected ? `Сделка №${selected}` : undefined, scenarioLabel].filter(Boolean).join(' · ');
+    const label = [selected ? `Сделка №${selected}` : undefined, scenarioLabel && displayCurveName(scenarioLabel)]
+      .filter(Boolean).join(' · ');
     reportAssistantContext({ deal_id: selected, payment_period: paymentPeriod }, label || undefined);
   }, [selected, paymentPeriod, scenarioLabel, reportAssistantContext]);
 
@@ -115,33 +117,34 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
 
   return <>
     <section className={p.panel} aria-labelledby="portfolio-deal-list">
-      <h2 className={s.sectionTitle} id="portfolio-deal-list">Список сделок</h2>
-      <p className={p.subtle}>{context.portfolio ?? 'Синтетический портфель'} · {formatDate(run.parameters.before_date)}
-        {' → '}{formatDate(run.parameters.after_date)} · {run.parameters.count} сделок</p>
-      <form className={`${p.fieldsRow} ${p.search}`} onSubmit={findDeal}>
-        <label>Номер сделки<input type="search" inputMode="numeric" value={search} onChange={(event) => {
-          setSearch(event.target.value);
-          setSearchError('');
-        }} /></label>
-        <button className={p.submit} type="submit">Найти сделку</button>
-        {filter && <button className={s.retryButton} type="button" onClick={() => {
-          setSearch(''); setSearchError(''); setFilter(''); setOffset(0);
-        }}>Показать все сделки</button>}
-      </form>
-      {searchError && <p role="alert">{searchError}</p>}
-      {scenarios && <div className={p.fieldsRow}>
-        <label>Кривая для сравнения<select aria-label="Кривая для сравнения" value={scenario} onChange={(event) =>
-          onContext(contextFromRun(run, event.target.value), selected)}>
-          {Object.entries(scenarios).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-        </select></label>
-      </div>}
+      <header className={`${layout.dealListHeader} ${layout.dotted}`}>
+        <h2 className={s.sectionTitle} id="portfolio-deal-list">Список сделок</h2>
+        <p className={layout.context}>{formatDate(run.parameters.before_date)} → {formatDate(run.parameters.after_date)}</p>
+        <form className={`${p.fieldsRow} ${p.search}`} onSubmit={findDeal}>
+          <label>Номер сделки<input type="search" inputMode="numeric" value={search} onChange={(event) => {
+            setSearch(event.target.value);
+            setSearchError('');
+          }} /></label>
+          <button className={p.submit} type="submit">Найти сделку</button>
+          {filter && <button className={s.retryButton} type="button" onClick={() => {
+            setSearch(''); setSearchError(''); setFilter(''); setOffset(0);
+          }}>Показать все сделки</button>}
+        </form>
+        {searchError && <p role="alert">{searchError}</p>}
+        <div className={`${p.fieldsRow} ${layout.dealToolbar}`}>
+          {scenarios && <label>Кривая для сравнения<select aria-label="Кривая для сравнения" value={scenario}
+            onChange={(event) => onContext(contextFromRun(run, event.target.value), selected)}>
+            {Object.entries(scenarios).map(([key, name]) => <option key={key} value={key}>{displayCurveName(name)}</option>)}
+          </select></label>}
+          {!filter && total !== undefined && total > 0 && <PageControls kind="сделок" offset={offset} total={total}
+            pageSize={pageSize} count={Math.min(pageSize, total - offset)} onChange={setOffset} />}
+        </div>
+      </header>
       <div aria-busy={!page && !error}>
         {error && <LoadError error={error} retry={retry} />}
         {!page && !error && <p role="status">Загрузка сделок…</p>}
         {page && (page.items.length ? <DealTable deals={page.items} scenario={scenario} stress={stress} selected={selected}
           onSelect={selectDeal} /> : <p>{filter ? `Сделка №${filter} не найдена.` : 'На этой странице нет сделок.'}</p>)}
-        {!filter && total !== undefined && total > 0 && <PageControls kind="сделок" offset={offset} total={total}
-          pageSize={pageSize} count={Math.min(pageSize, total - offset)} onChange={setOffset} />}
       </div>
     </section>
     {selected && <DealPayments key={selected} run={run} id={selected} scenario={scenario} stress={stress}
@@ -158,6 +161,7 @@ export default function PortfolioDeals({ context, deal, onContext, reportAssista
   const legacyRun = unscoped ? initialPortfolioRunId() : null;
   const latest = useCase1Resource<RecentRuns>(unscoped && !legacyRun ? '/api/case1/runs?limit=1' : null);
   const runId = context.run ?? legacyRun ?? latest.data?.items[0]?.id;
+  const needsComparison = !runId && (!unscoped || Boolean(latest.data));
   const { data: run, error, retry } = useCase1Resource<Run>(runId ? runPath(runId) : null);
   const selected = deal && validDealId(deal) ? deal : undefined;
   const scenario = run ? scenarioForRun(run, context.scenario) : undefined;
@@ -173,13 +177,14 @@ export default function PortfolioDeals({ context, deal, onContext, reportAssista
       : <section className={p.panel} aria-label="Статус расчёта">
       {latest.error && <LoadError error={latest.error} retry={latest.retry} />}
       {error && <LoadError error={error} retry={retry} />}
-      {!runId && (!unscoped || latest.data) && <p>Сравните выбранные даты в обзоре, чтобы открыть сделки и платежи.</p>}
+      {needsComparison && <p>Сравните даты в обзоре или откройте готовый расчёт в разделе «Данные».</p>}
       {((runId && !run && !error) || (unscoped && !runId && !latest.data && !latest.error)) &&
         <p role="status">Загрузка расчёта…</p>}
       {run?.status === 'running' && <p role="status">Расчёт выполняется. Список сделок появится после завершения.</p>}
       {run?.status === 'failed' && <p role="alert">Расчёт завершился ошибкой. {run.error}</p>}
       <div className={p.actions}>
         <a className={p.download} href={workspaceHash('npv', context)}>К обзору портфеля</a>
+        {needsComparison && <a className={p.download} href={workspaceHash('data', context)}>Сохранённые расчёты</a>}
         {run?.status === 'running' && <button className={s.retryButton} type="button" onClick={retry}>Проверить статус</button>}
       </div>
     </section>}

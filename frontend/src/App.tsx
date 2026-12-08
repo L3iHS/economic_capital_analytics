@@ -1,20 +1,20 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Activity, ArrowLeft, ChartNoAxesCombined, Database, LayoutDashboard, ListChecks, MessageCircle, Waypoints } from 'lucide-react';
 import AssistantPanel from './AssistantPanel';
+import DealSensitivity from './DealSensitivity';
+import DnpvAnalysis from './DnpvAnalysis';
 import type { OpenDeals } from './PortfolioComparison';
+import PortfolioData from './PortfolioData';
+import PortfolioDeals from './PortfolioDeals';
+import PortfolioDynamics from './PortfolioDynamics';
+import Generator from './SyntheticPortfolio';
 import type { AssistantContext, AssistantSelection, AssistantView, ReportAssistantContext } from './data/assistant';
 import { dynamicsHash, portfolioRunQuery } from './data/case1';
-import { contextForAnalysis, readPortfolioContext, workspaceHash } from './data/portfolioContext';
+import { demoPortfolio } from './data/dnpvAnalysis';
+import { contextForAnalysis, contextForWorkspace, readPortfolioContext, workspaceHash } from './data/portfolioContext';
 import type { PortfolioContext } from './data/portfolioContext';
 import { formatDate } from './domain/sensitivity';
 import s from './App.module.css';
-
-const DealSensitivity = lazy(() => import('./DealSensitivity'));
-const Generator = lazy(() => import('./SyntheticPortfolio'));
-const PortfolioDynamics = lazy(() => import('./PortfolioDynamics'));
-const DnpvAnalysis = lazy(() => import('./DnpvAnalysis'));
-const PortfolioDeals = lazy(() => import('./PortfolioDeals'));
-const PortfolioData = lazy(() => import('./PortfolioData'));
 
 const pages = [
   { id: 'npv', label: 'Обзор', icon: LayoutDashboard },
@@ -51,6 +51,7 @@ const setDealsContext = (next: PortfolioContext, deal?: string) =>
 
 export default function App() {
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [sourceVisit, setSourceVisit] = useState(0);
   const assistantButton = useRef<HTMLButtonElement>(null);
   const [assistantSelection, setAssistantSelection] = useState<{
     hash: string; selection: AssistantSelection; label?: string;
@@ -61,7 +62,7 @@ export default function App() {
   const oldPortfolioLink = route === 'portfolio' && !rawParams && /^[a-f0-9]{32}$/.test(legacyRun ?? '');
   const page = !oldPortfolioLink && (route === 'portfolio' || pages.some(({ id }) => id === route)) ? route : 'npv';
   const params = new URLSearchParams(rawParams);
-  const context = readPortfolioContext(params);
+  const context = contextForWorkspace(page, readPortfolioContext(params));
   if (oldPortfolioLink && legacyRun) context.run = legacyRun;
   const { run, portfolio } = context;
   const reportAssistantContext: ReportAssistantContext = useCallback((selection, label) => {
@@ -71,6 +72,14 @@ export default function App() {
     setAssistantOpen(false);
     window.requestAnimationFrame(() => assistantButton.current?.focus({ preventScroll: true }));
   }, []);
+
+  function navigateToSource(href: string) {
+    setAssistantOpen(false);
+    if (href === locationHash()) {
+      if (href.startsWith('#deal?focus=')) setSourceVisit((visit) => visit + 1);
+      else window.requestAnimationFrame(() => document.getElementById('dashboard-content')?.focus());
+    }
+  }
 
   useEffect(() => {
     if (!window.matchMedia('(min-width: 1360px)').matches) return;
@@ -119,7 +128,7 @@ export default function App() {
   const title = pages.find(({ id }) => page === id)?.label ?? (view === 'generator' ? 'Генератор портфеля' : 'Обзор');
   const dates = assistantContext.before && assistantContext.after
     ? `${formatDate(assistantContext.before)} → ${formatDate(assistantContext.after)}` : undefined;
-  const profile = assistantContext.portfolio_id === 'demo:synthetic-monthly'
+  const profile = assistantContext.portfolio_id === demoPortfolio
     ? 'Синтетический портфель' : assistantContext.portfolio_id;
   const caption = [profile, dates, viewSelection?.label].filter(Boolean).join(' · ') || title;
 
@@ -150,26 +159,24 @@ export default function App() {
       </button>
     </header>
     <main className={s.main} id="dashboard-content" tabIndex={-1}>
-      <div className={s.page} key={page}>
-        <Suspense fallback={<div className={s.loading} role="status">Загрузка…</div>}>
-          {page === 'npv' && <PortfolioDynamics context={context} onContext={setOverviewContext}
-            dataHref={dataHref} generatorHref={generatorHref} onOpenDeals={openDeals}
-            reportAssistantContext={reportAssistantContext} />}
-          {page === 'dnpv-factors' && <DnpvAnalysis key={hash} context={context} method={params.get('method')}
-            onApply={(selection, method) => replaceWorkspaceHash(workspaceHash('dnpv-factors',
-              contextForAnalysis(context, selection), { method }))}
-            onPortfolio={(id) => { window.location.hash = workspaceHash('dnpv-factors', { portfolio: id }); }}
-            reportAssistantContext={reportAssistantContext} />}
-          {page === 'data' && <PortfolioData runId={run} portfolio={portfolio}
-            generatorHref={generatorHref} onOpenRun={openRun} />}
-          {page === 'portfolio' && <><a href={dataHref} className={s.backLink}><ArrowLeft size={15} aria-hidden="true" />К данным</a>
-            <Generator onOpenRun={openRun} /></>}
-          {page === 'deal' && <DealSensitivity reportAssistantContext={reportAssistantContext} />}
-          {page === 'portfolio-deals' && <PortfolioDeals context={context}
-            deal={params.get('deal')} onContext={setDealsContext} reportAssistantContext={reportAssistantContext} />}
-        </Suspense>
-      </div>
+      {page === 'npv' && <PortfolioDynamics context={context} onContext={setOverviewContext}
+        dataHref={dataHref} generatorHref={generatorHref} onOpenDeals={openDeals}
+        reportAssistantContext={reportAssistantContext} />}
+      {page === 'dnpv-factors' && <DnpvAnalysis key={hash} context={context} method={params.get('method')}
+        onApply={(selection, method) => replaceWorkspaceHash(workspaceHash('dnpv-factors',
+          contextForAnalysis(context, selection), { method }))}
+        onPortfolio={(id) => { window.location.hash = workspaceHash('dnpv-factors', { portfolio: id }); }}
+        reportAssistantContext={reportAssistantContext} />}
+      {page === 'data' && <PortfolioData runId={run} portfolio={portfolio}
+        generatorHref={generatorHref} onOpenRun={openRun} />}
+      {page === 'portfolio' && <><a href={dataHref} className={s.backLink}><ArrowLeft size={15} aria-hidden="true" />К данным</a>
+        <Generator onOpenRun={openRun} /></>}
+      {page === 'deal' && <DealSensitivity reportAssistantContext={reportAssistantContext}
+        sourceFocus={params.get('focus')} sourceVisit={sourceVisit} />}
+      {page === 'portfolio-deals' && <PortfolioDeals context={context}
+        deal={params.get('deal')} onContext={setDealsContext} reportAssistantContext={reportAssistantContext} />}
     </main>
-    <AssistantPanel open={assistantOpen} onClose={closeAssistant} context={assistantContext} caption={caption} />
+    <AssistantPanel open={assistantOpen} onClose={closeAssistant} context={assistantContext} caption={caption}
+      onNavigate={navigateToSource} />
   </div>;
 }

@@ -1,19 +1,19 @@
-import { Component, lazy, Suspense, useEffect, useState } from 'react';
+import { Component, useEffect, useState } from 'react';
+import DeltaBarChart from './components/DeltaBarChart';
+import CurveChart from './components/CurveChart';
 import type { ReportAssistantContext } from './data/assistant';
 import type { ReactNode } from 'react';
 import PaymentSchedule from './components/PaymentSchedule';
-import { dealSensitivity, loadMarketSensitivity } from './data/dealSensitivity';
+import { loadMarketSensitivity, loadReferenceSensitivity } from './data/dealSensitivity';
 import {
   formatDate, formatMillions, formatPercent, formatRub, formatSignedRub, formatSignedWhole, rankScenarios, rateRange,
 } from './domain/sensitivity';
 import type { CashFlowSummary, DealSensitivity, SensitivityScenario } from './domain/sensitivity';
 import s from './App.module.css';
 import d from './DealSensitivity.module.css';
+import layout from './PortfolioDynamics.module.css';
 
-const DeltaBarChart = lazy(() => import('./components/DeltaBarChart'));
-const CurveChart = lazy(() => import('./components/CurveChart'));
-
-type MarketResource = Awaited<ReturnType<typeof loadMarketSensitivity>>
+type SensitivityResource = Awaited<ReturnType<typeof loadMarketSensitivity>>
   | { status: 'loading' }
   | { status: 'error'; message: string };
 
@@ -23,12 +23,6 @@ class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean
   render() {
     return this.state.failed ? <p className={s.notice}>График недоступен; значения показаны в таблице.</p> : this.props.children;
   }
-}
-
-function Chart({ children }: { children: ReactNode }) {
-  return <ChartBoundary>
-    <Suspense fallback={<div className={s.loading} role="status">Загрузка графика…</div>}>{children}</Suspense>
-  </ChartBoundary>;
 }
 
 function kindOf(value: number) {
@@ -105,15 +99,13 @@ function DealSummary({ result, curveId }: { result: DealSensitivity; curveId: st
     { label: `PV · ${curve.name}`, value: formatMillions(pv) },
     { label: 'PV к остатку', value: deal.principal === 0 ? '—' : formatPercent(pv / deal.principal), unit: 'от долга' },
   ];
-  return <section className={s.summaryRow} aria-label="Сделка и её оценка">
-    <div className={s.metrics}>
-      {metrics.map((metric, index) => <div key={metric.label} className={s.metric} data-change={index === 2}>
-        <span className={s.metricLabel}>{metric.label}</span>
-        <div className={s.metricValue} data-compact={metric.value.length > 6}>
-          <span>{metric.value}</span><span className={s.unit}>{metric.unit ?? 'млн ₽'}</span>
-        </div>
+  return <section className={`${s.summaryRow} ${d.sourceTarget}`} id="deal-summary" tabIndex={-1} aria-label="Сделка и её оценка">
+    <dl className={`${layout.kpis} ${d.dealKpis}`}>
+      {metrics.map((metric, index) => <div key={metric.label} className={index === 2 ? layout.delta : undefined}>
+        <dt>{metric.label} <span>{metric.unit ?? 'млн ₽'}</span></dt>
+        <dd>{metric.value}</dd>
       </div>)}
-    </div>
+    </dl>
     <div className={s.analysis}>
       <h2 className={s.sectionTitle}>Сделка №{deal.id}</h2>
       <p className={s.analysisText}>
@@ -129,38 +121,52 @@ function DealSummary({ result, curveId }: { result: DealSensitivity; curveId: st
   </section>;
 }
 
-export default function DealSensitivityPage({ reportAssistantContext }: { reportAssistantContext: ReportAssistantContext }) {
+export default function DealSensitivityPage({ reportAssistantContext, sourceFocus, sourceVisit }: {
+  reportAssistantContext: ReportAssistantContext;
+  sourceFocus: string | null;
+  sourceVisit: number;
+}) {
   const [source, setSource] = useState<'excel' | 'moex'>('excel');
-  const [market, setMarket] = useState<MarketResource>({ status: 'loading' });
+  const [resource, setResource] = useState<SensitivityResource>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [selectedCurveId, setSelectedCurveId] = useState<string | null>(null);
   const [scenarioId, setScenarioId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (source !== 'moex') return;
     const controller = new AbortController();
-    loadMarketSensitivity(controller.signal).then((response) => {
-      if (!controller.signal.aborted) setMarket(response);
+    const request = source === 'excel' ? loadReferenceSensitivity() : loadMarketSensitivity(controller.signal);
+    request.then((response) => {
+      if (!controller.signal.aborted) setResource(response);
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setMarket({
+      if (!controller.signal.aborted) setResource({
         status: 'error',
-        message: error instanceof Error ? error.message : 'Не удалось получить расчёт MOEX.',
+        message: source === 'moex' && error instanceof Error ? error.message : 'Не удалось загрузить расчёт.',
       });
     });
     return () => controller.abort();
   }, [source, attempt]);
 
-  const result = source === 'excel' ? dealSensitivity : market.status === 'ready' ? market.result : null;
+  const result = resource.status === 'ready' ? resource.result : null;
   const curve = result?.curves.find((item) => item.id === selectedCurveId) ?? result?.curves[0];
   const curveId = curve?.id;
   const scenario = result?.scenarios.find((item) => item.id === scenarioId);
   useEffect(() => {
-    const label = [source === 'excel' ? 'Контрольный пример Excel' : 'Анализ сделки · MOEX', curve?.name, scenario?.label]
-      .filter(Boolean).join(' · ');
+    if (!result || !sourceFocus) return;
+    const allowed = sourceFocus === 'deal-summary' || sourceFocus === 'curve-chart-title' ||
+      result.scenarios.some(({ id }) => sourceFocus === `deal-scenario-${id}`);
+    if (!allowed) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(sourceFocus);
+      target?.scrollIntoView({ block: 'center' });
+      target?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [result, sourceFocus, sourceVisit]);
+  useEffect(() => {
     reportAssistantContext({
       sensitivity_source: source, sensitivity_snapshot: result?.assistant_snapshot,
       curve_id: curve?.id, sensitivity_scenario: scenario?.id,
-    }, label);
+    }, scenario?.label);
   }, [source, curve, scenario, result, reportAssistantContext]);
   return <>
     <div className={s.titleRow}>
@@ -169,33 +175,34 @@ export default function DealSensitivityPage({ reportAssistantContext }: { report
         <label className={s.selectorLabel}>
           <span>Источник кривых</span>
           <select className={s.periodSelect} value={source} onChange={(event) => {
-            setMarket({ status: 'loading' });
+            setResource({ status: 'loading' });
             setSelectedCurveId(null);
             setScenarioId(null);
             setSource(event.target.value === 'moex' ? 'moex' : 'excel');
           }}>
-            <option value="excel">{dealSensitivity.source.sheet ? 'Excel' : 'Контрольные кривые'}</option>
+            <option value="excel">Excel</option>
             <option value="moex">MOEX</option>
           </select>
         </label>
-        {result && <label className={s.selectorLabel}>
+        <label className={s.selectorLabel}>
           <span>Кривая оценки</span>
-          <select className={s.periodSelect} value={curveId} onChange={(event) => setSelectedCurveId(event.target.value)}>
-            {result.curves.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          <select className={s.periodSelect} disabled={!curve} value={curveId ?? ''} onChange={(event) => setSelectedCurveId(event.target.value)}>
+            {!curve && <option value="">—</option>}
+            {result?.curves.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </label>}
+        </label>
       </div>
     </div>
     {result && curveId && <DealSensitivityResult key={source} result={result} curveId={curveId} onCurveSelect={setSelectedCurveId}
       scenarioId={scenarioId} onScenarioSelect={setScenarioId} />}
-    {source === 'moex' && market.status === 'loading' &&
-      <p role="status" className={s.loading}>Загружаем кривые MOEX и рассчитываем PV. Первый запрос может занять несколько минут.</p>}
-    {source === 'moex' && market.status === 'missing' &&
-      <div role="status" className={s.emptyState}><p>{market.message}</p></div>}
-    {source === 'moex' && market.status === 'error' && <div role="alert" className={s.errorState}>
-      <p>{market.message}</p>
+    {resource.status === 'loading' && <p role="status" className={s.loading}>{source === 'excel'
+      ? 'Загружаем расчёт сделки…' : 'Загружаем кривые MOEX и рассчитываем PV. Первый запрос может занять несколько минут.'}</p>}
+    {resource.status === 'missing' &&
+      <div role="status" className={s.emptyState}><p>{resource.message}</p></div>}
+    {resource.status === 'error' && <div role="alert" className={s.errorState}>
+      <p>{resource.message}</p>
       <button className={s.retryButton} onClick={() => {
-        setMarket({ status: 'loading' });
+        setResource({ status: 'loading' });
         setAttempt((current) => current + 1);
       }}>Повторить</button>
     </div>}
@@ -234,11 +241,11 @@ function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onS
           <li data-kind="negative">PV падает</li>
         </ul>
         <div className={`${s.chartFrame} ${d.tallChart}`}>
-          <Chart>
+          <ChartBoundary>
             <DeltaBarChart label={`Изменение PV по сценариям на кривой ${curve.name}. Значения есть в таблице.`}
               items={ranked.map((scenario) => ({ key: scenario.id, label: scenario.label, value: scenario.delta[curveId]!.total }))}
               selectedKey={scenarioId} onSelect={select} />
-          </Chart>
+          </ChartBoundary>
         </div>
       </section>
       <section className={s.tablePanel} aria-labelledby="scenario-table-title">
@@ -250,7 +257,8 @@ function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onS
           <tbody>{ranked.map((scenario) => {
             const delta = scenario.delta[curveId]!.total;
             return <tr key={scenario.id} className={scenarioId === scenario.id ? s.rowSelected : undefined} data-kind={kindOf(delta)}>
-              <td><button className={s.factorButton} data-scenario={scenario.id} aria-pressed={scenarioId === scenario.id}
+              <td><button className={`${s.factorButton} ${d.sourceTarget}`} id={`deal-scenario-${scenario.id}`}
+                data-scenario={scenario.id} aria-pressed={scenarioId === scenario.id}
                 aria-controls="scenario-details" onClick={() => select(scenario.id)}>
                 <span className={s.factorMarker} aria-hidden="true" />{scenario.label}
               </button></td>
@@ -274,11 +282,11 @@ function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onS
     <div className={s.workspace}>
       <section className={s.chartPanel} aria-labelledby="curve-chart-title">
         <div className={s.panelHeader}>
-          <h2 className={s.panelTitle} id="curve-chart-title">Ставки дисконтирования по срокам</h2>
+          <h2 className={`${s.panelTitle} ${d.sourceTarget}`} id="curve-chart-title" tabIndex={-1}>Ставки дисконтирования по срокам</h2>
           <span className={s.panelUnit}>% годовых по сроку платежа</span>
         </div>
         <div className={`${s.chartFrame} ${d.curveChart}`}>
-          <Chart><CurveChart curves={result.curves} selectedId={curveId} dealRate={result.deal.rate} /></Chart>
+          <ChartBoundary><CurveChart curves={result.curves} selectedId={curveId} dealRate={result.deal.rate} /></ChartBoundary>
         </div>
       </section>
       <section className={s.tablePanel} aria-labelledby="curve-table-title">
@@ -310,10 +318,10 @@ function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onS
       <div className={d.curveDetail}>
         <div className={d.explanation}>{change.explanation.map((line) => <p key={line}>{line}</p>)}</div>
         <div className={d.groupChart}>
-          <Chart>
+          <ChartBoundary>
             <DeltaBarChart label="Изменение PV по срокам платежей. Сумма столбцов равна общему изменению."
               items={change.groups.map((group) => ({ key: group.id, label: group.name, value: group.value }))} selectedKey={null} />
-          </Chart>
+          </ChartBoundary>
         </div>
       </div>
     </section> : <p className={`${s.notice} ${d.sectionGap}`}>

@@ -1,19 +1,18 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import DeltaBarChart from './components/DeltaBarChart';
+import HistoryChart from './components/PortfolioHistoryChart';
 import { runPath } from './data/case1';
 import type { DealPage, Run } from './data/case1';
 import { contextFromRun, workspaceHash } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
-import { availableEffects, rub, signedRub } from './domain/portfolio';
+import { availableEffects, displayCurveName, rub, signedRub } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { BalanceStatus, DealTable, LoadError } from './PortfolioTables';
 import { CompositionLine } from './PortfolioSettings';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
 import layout from './PortfolioDynamics.module.css';
-
-const DeltaBarChart = lazy(() => import('./components/DeltaBarChart'));
-const HistoryChart = lazy(() => import('./components/PortfolioHistoryChart'));
 
 export type OpenDeals = (runId: string, scenario: string, dealId?: string, portfolio?: string) => void;
 
@@ -50,35 +49,32 @@ export default function PortfolioComparison({ run, scenario, onScenario, renderH
     ({ key, label, value: Number(change[key]) }));
   const { parameters } = run;
   const generated = parameters.input !== 'uploaded';
-  const source = generated ? 'Синтетический портфель' : parameters.portfolio_id ?? 'Загруженный портфель';
-  const curveSource = market ? 'Кривые MOEX' : reference ? 'Контрольные кривые Excel'
-    : generated ? `Плоская ставка ${Number(parameters.discount_rate) * 100}% годовых` : '';
-  const curveName = curves.find(([id]) => id === scenario)?.[1];
+  const source = parameters.input === 'uploaded' && parameters.portfolio_id || 'Портфель';
+  const curveLabel = curves.find(([id]) => id === scenario)?.[1];
+  const curveName = curveLabel && displayCurveName(curveLabel);
   const before = formatDate(run.parameters.before_date);
   const after = formatDate(run.parameters.after_date);
   const delta = Number(dnpv ? dnpv.delta : change.delta_pv);
   const metric = dnpv ? 'dNPV' : 'PV';
   const fallback = <div className={p.historyChart}>
-    <Suspense fallback={<p role="status">Загрузка графика…</p>}>
-      <HistoryChart metric={metric} currency="RUB" points={[
-        { date: run.parameters.before_date, value: dnpv ? dnpv.before : change.pv_before, selected: true },
-        { date: run.parameters.after_date, value: dnpv ? dnpv.after : change.pv_after, selected: true },
-      ]} />
-    </Suspense>
+    <HistoryChart metric={metric} currency="RUB" points={[
+      { date: run.parameters.before_date, value: dnpv ? dnpv.before : change.pv_before, selected: true },
+      { date: run.parameters.after_date, value: dnpv ? dnpv.after : change.pv_after, selected: true },
+    ]} />
   </div>;
 
   return <>
     <section id="portfolio-comparison" tabIndex={-1} aria-labelledby="portfolio-assessment" className={layout.assessment}>
-      <div className={layout.assessmentHeader}>
+      <div className={`${layout.assessmentHeader} ${layout.dotted}`}>
         <div className={layout.contextGroup}>
           <h2 className={s.sectionTitle} id="portfolio-assessment">{source}</h2>
           <p className={layout.context}>{before} → {after}</p>
-          {curveSource && <p className={layout.context}>{curveSource}</p>}
+          {generated && !curves.length && <p className={layout.context}>Ставка {Number(parameters.discount_rate) * 100}%</p>}
         </div>
         {curves.length > 0 && <div className={p.fieldsRow}>
           <label>Кривая для сравнения<select aria-label="Кривая для сравнения" value={scenario}
             onChange={(event) => onScenario(event.target.value)}>
-            {curves.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            {curves.map(([key, name]) => <option key={key} value={key}>{displayCurveName(name)}</option>)}
           </select></label>
         </div>}
       </div>
@@ -97,7 +93,7 @@ export default function PortfolioComparison({ run, scenario, onScenario, renderH
         </a>}
         {(generated || market || reference) && <details className={layout.calculationDetails}>
           <summary>Сведения о расчёте</summary>
-          {generated && <p>Начальное число генератора (seed) {parameters.seed}</p>}
+          {generated && <p>Синтетический портфель · начальное число {parameters.seed}</p>}
           {market && <>
             <p>Котировки MOEX {formatDate(market.source_before.curve_date)} {market.source_before.quote_time}
               {' и '}{formatDate(market.source_after.curve_date)} {market.source_after.quote_time}</p>
@@ -119,9 +115,7 @@ export default function PortfolioComparison({ run, scenario, onScenario, renderH
       {curveName && <p className={layout.context}>Кривая · {curveName}</p>}
       <div className={layout.effectGrid}>
         <div className={p.chart}>
-          {effectsOpen && <Suspense fallback={<p role="status">Загрузка графика…</p>}>
-            <DeltaBarChart items={bars} selectedKey={null} label="Вклады в изменение PV" />
-          </Suspense>}
+          {effectsOpen && <DeltaBarChart items={bars} selectedKey={null} label="Вклады в изменение PV" />}
         </div>
         <div className={p.tableScroll} role="region" aria-label="Точные вклады в ΔPV" tabIndex={0}>
           <table>

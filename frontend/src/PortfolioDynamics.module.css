@@ -17,9 +17,36 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--panel-radius);
   background-color: var(--color-navigation);
-  background-image: radial-gradient(#e8eaed06 1px, transparent 1px);
-  background-position: 6px 6px;
-  background-size: 12px 12px;
+}
+
+.dotted {
+  position: relative;
+  isolation: isolate;
+}
+
+.dotted::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--header-dots);
+  content: "";
+  pointer-events: none;
+}
+
+.dealListHeader {
+  margin: calc(-1 * var(--panel-padding)) calc(-1 * var(--panel-padding)) 0;
+  padding: var(--panel-padding) var(--panel-padding) 4px;
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+}
+
+.dealListHeader::before {
+  mask-image: linear-gradient(#000 10%, transparent 100%);
+}
+
+.dealToolbar {
+  align-items: end;
+  justify-content: space-between;
 }
 
 .contextGroup {

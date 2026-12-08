@@ -34,8 +34,8 @@ def money(value) -> str:
     return format(Decimal(str(value)), ",.2f").replace(",", " ").replace(".", ",")
 
 
-def workspace_href(ctx: Screen) -> str:
-    query = {}
+def workspace_href(ctx: Screen, *, focus: str | None = None) -> str:
+    query = {"focus": focus} if focus else {}
     if ctx.view == "generator":
         query["generator"] = "1"
     if ctx.view != "deal":
@@ -47,8 +47,8 @@ def workspace_href(ctx: Screen) -> str:
     return "#" + PAGES[ctx.view] + (("?" + urlencode(query)) if query else "")
 
 
-def as_evidence(label, text, ctx):
-    return Evidence(label, text, workspace_href(ctx))
+def as_evidence(label, text, ctx, *, focus=None):
+    return Evidence(label, text, workspace_href(ctx, focus=focus))
 
 
 def values(label, metric, before, after, change, currency):
@@ -293,24 +293,24 @@ def screen_evidence(store, ctx, snapshots):
         text = (f"Это отдельный контрольный пример чувствительности. Совпадение ID не связывает его со сделкой портфеля. "
                 f"Сделка ID {data['id']}, {data['date']}, {src}, кривая «{name}». "
                 f"Исходная PV {money(data['pv'][ctx.curve_id])} RUB.")
-        result = [as_evidence("Чувствительность сделки", text, ctx)]
+        result = [as_evidence("Чувствительность сделки", text, ctx, focus="deal-summary")]
         if change := data["curve_changes"].get(ctx.curve_id):
             breakdown = ". ".join(f"{group} {money(amount)} RUB" for group, amount in change["groups"])
             text = (f"Смена базовой кривой на «{name}» при исходном графике дала "
                     f"изменение PV {money(change['delta'])} RUB. По срокам платежей. {breakdown}.")
-            result.append(as_evidence("Влияние выбора кривой по срокам", text, ctx))
+            result.append(as_evidence("Влияние выбора кривой по срокам", text, ctx, focus="curve-chart-title"))
         scenarios = data["scenarios"]
         if ctx.sensitivity_scenario:
             if ctx.sensitivity_scenario not in scenarios:
                 raise MissingEvidence("В расчёте нет выбранного сценария изменения сделки.")
-            rows = [scenarios[ctx.sensitivity_scenario]]
+            rows = [(ctx.sensitivity_scenario, scenarios[ctx.sensitivity_scenario])]
         else:
-            rows = sorted(scenarios.values(), key=lambda s: -abs(s["delta"][ctx.curve_id]["total"]))[:5]
-        for s in rows:
+            rows = sorted(scenarios.items(), key=lambda row: -abs(row[1]["delta"][ctx.curve_id]["total"]))[:5]
+        for scenario_id, s in rows:
             delta = s["delta"][ctx.curve_id]
             text = (f"{s['label']}. {s['change']}. Изменение PV на кривой «{name}» {money(delta['total'])} RUB. "
                     f"Через проценты {money(delta['interest'])} RUB, через основной долг {money(delta['principal'])} RUB.")
-            result.append(as_evidence("Сценарий сделки · " + s["label"], text, ctx))
+            result.append(as_evidence("Сценарий сделки · " + s["label"], text, ctx, focus=f"deal-scenario-{scenario_id}"))
         return result
     if ctx.view == "factors" and ctx.portfolio_id and ctx.method:
         return factor_history(store, ctx)

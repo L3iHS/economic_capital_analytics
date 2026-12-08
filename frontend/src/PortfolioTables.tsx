@@ -1,3 +1,4 @@
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { Change, Deal, DnpvChange, PaymentPeriod, ReportDates, Run } from './data/case1';
 import { availableEffects, rub, signedRub } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
@@ -59,13 +60,17 @@ export function PageControls({ offset, pageSize, count, total, kind, onChange }:
   offset: number; pageSize: number; count: number; total: number;
   kind: 'платежей' | 'сделок'; onChange: (offset: number) => void;
 }) {
-  return <div className={p.actions} role="group" aria-label={`Страницы ${kind}`}>
+  return <div className={`${p.actions} ${p.pageControls}`} role="group" aria-label={`Страницы ${kind}`}>
     <span>{offset + 1}–{offset + count} из {total}</span>
-    <button className={s.retryButton} type="button" disabled={offset === 0} onClick={() => onChange(offset - pageSize)}>
+    <button className={`${s.retryButton} ${p.pageButton}`} type="button" disabled={offset === 0}
+      onClick={() => onChange(offset - pageSize)}>
+      <ArrowLeft size={14} aria-hidden="true" />
       Предыдущая
     </button>
-    <button className={s.retryButton} type="button" disabled={offset + pageSize >= total}
-      onClick={() => onChange(offset + pageSize)}>Следующая</button>
+    <button className={`${s.retryButton} ${p.pageButton}`} type="button" disabled={offset + pageSize >= total}
+      onClick={() => onChange(offset + pageSize)}>
+      Следующая <ArrowRight size={14} aria-hidden="true" />
+    </button>
   </div>;
 }
 

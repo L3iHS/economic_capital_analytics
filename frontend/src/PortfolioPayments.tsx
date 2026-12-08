@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
+import MonthlyPaymentsChart from './components/MonthlyPaymentsChart';
 import { runPath } from './data/case1';
 import type { PaymentPeriod, PaymentTotals, PortfolioPaymentOverview, Run } from './data/case1';
 import { useCase1Resource } from './data/useCase1Resource';
@@ -8,7 +9,6 @@ import { LoadError, ReportDateSelect } from './PortfolioTables';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
 
-const MonthlyPaymentsChart = lazy(() => import('./components/MonthlyPaymentsChart'));
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function TotalsRow({ label, totals, currency }: { label: string; totals: PaymentTotals; currency: string }) {
@@ -46,9 +46,9 @@ export default function PortfolioPayments({ run, period, onPeriod }: {
     {data && overview && months && (hasPayments ? <>
       <p className={p.subtle}>Платежи после {formatDate(data.report_date)} по месяцам. «Далее» включает все последующие платежи.</p>
       {overview.months.some((month) => month.payment_count) && <div className={p.monthlyChart}>
-        <Suspense><MonthlyPaymentsChart months={months} currency={overview.currency}
+        <MonthlyPaymentsChart months={months} currency={overview.currency}
           principal={overview.months.map((month) => Number(month.principal))}
-          interest={overview.months.map((month) => Number(month.interest))} /></Suspense>
+          interest={overview.months.map((month) => Number(month.interest))} />
       </div>}
       <div className={p.tableScroll} role="region" aria-label="Помесячная сводка платежей" tabIndex={0}>
         <table>

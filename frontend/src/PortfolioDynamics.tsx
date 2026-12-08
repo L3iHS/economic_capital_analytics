@@ -7,6 +7,7 @@ import type { PortfolioHistoryData, RecentRuns, Run } from './data/case1';
 import { contextFromRun, scenarioForRun } from './data/portfolioContext';
 import type { PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
+import { displayCurveName } from './domain/portfolio';
 import PortfolioComparison from './PortfolioComparison';
 import type { OpenDeals } from './PortfolioComparison';
 import PortfolioHistory from './PortfolioHistory';
@@ -72,7 +73,7 @@ export default function PortfolioDynamics({ context, onContext, dataHref, genera
   }, [run, activeScenario, onContext]);
 
   useEffect(() => {
-    reportAssistantContext(historySelection ?? {}, scenarioLabel);
+    reportAssistantContext(historySelection ?? {}, scenarioLabel && displayCurveName(scenarioLabel));
   }, [historySelection, scenarioLabel, reportAssistantContext]);
 
   function renderHistory(fallback?: ReactNode, metric?: string) {

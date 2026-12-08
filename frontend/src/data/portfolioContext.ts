@@ -1,4 +1,5 @@
 import type { Run } from './case1';
+import { demoPortfolio } from './dnpvAnalysis';
 
 const fields = ['run', 'portfolio', 'series', 'before', 'after', 'scenario'] as const;
 export type PortfolioContext = Partial<Record<(typeof fields)[number], string>>;
@@ -13,10 +14,16 @@ export function readPortfolioContext(params: URLSearchParams): PortfolioContext 
   return context;
 }
 
+export function contextForWorkspace(page: string, context: PortfolioContext): PortfolioContext {
+  // The built-in factor example has no matching portfolio history or saved deals.
+  return page !== 'dnpv-factors' && context.portfolio === demoPortfolio ? { run: context.run } : context;
+}
+
 export function workspaceHash(page: string, context: PortfolioContext, extras?: Record<string, string>) {
   const params = new URLSearchParams(extras);
+  const selection = contextForWorkspace(page, context);
   for (const field of fields) {
-    const value = context[field];
+    const value = selection[field];
     if (value) params.set(field, value);
   }
   return params.size ? `#${page}?${params}` : `#${page}`;

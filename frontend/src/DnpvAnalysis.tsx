@@ -8,13 +8,14 @@ import type { Run } from './data/case1';
 import { scenarioForRun, workspaceHash } from './data/portfolioContext';
 import type { AnalysisSelection, PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
-import { rub, signedRub } from './domain/portfolio';
+import { displayCurveName, displayCurveSeries, rub, signedRub } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { LoadError } from './PortfolioTables';
 import DnpvBreakdown from './DnpvBreakdown';
 import s from './App.module.css';
 import a from './DnpvAnalysis.module.css';
 import p from './SyntheticPortfolio.module.css';
+import layout from './PortfolioDynamics.module.css';
 
 type Selection = { scenario: string; before: string; after: string; method: Method };
 type Apply = (selection: AnalysisSelection, method: Method) => void;
@@ -204,14 +205,14 @@ function AnalysisControls({ portfolio, series, model, initial, sources, onApply,
     reportAssistantContext({
       portfolio_id: portfolio, series_id: series.id, scenario: request.scenario || undefined,
       before: request.before || undefined, after: request.after || undefined, method: request.method,
-    }, scenarioLabel);
+    }, scenarioLabel && displayCurveName(scenarioLabel));
     return () => reportAssistantContext(null);
   }, [portfolio, series.id, request, scenarioLabel, reportAssistantContext]);
   function apply({ scenario, before, after, method }: Selection) {
     onApply({ portfolio, series: series.id, scenario, before, after }, method);
   }
   return <>
-    <section className={p.panel} aria-labelledby="factor-filters">
+    <section className={`${p.panel} ${layout.dotted}`} aria-labelledby="factor-filters">
       <h2 className={s.sectionTitle} id="factor-filters">Параметры анализа</h2>
       <form className={`${p.fieldsRow} ${p.search}`} onSubmit={(event) => { event.preventDefault(); if (valid) apply(draft); }}>
         {sources}
@@ -222,7 +223,7 @@ function AnalysisControls({ portfolio, series, model, initial, sources, onApply,
         </select></label>
         <label>Стресс<select aria-label="Стресс" value={draft.scenario} onChange={(event) => setDraft({ ...draft, scenario: event.target.value })}>
           <option value="" disabled>Выберите стресс</option>
-          {scenarios.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          {scenarios.map(([key, label]) => <option key={key} value={key}>{displayCurveName(label)}</option>)}
         </select></label>
         <label>Первая дата<select aria-label="Первая дата" value={draft.before}
           onChange={(event) => setDraft({ ...draft, before: event.target.value })}>
@@ -236,7 +237,6 @@ function AnalysisControls({ portfolio, series, model, initial, sources, onApply,
         </select></label>
         <button className={p.submit} disabled={!valid}>Рассчитать</button>
       </form>
-      {!model && <p className={p.subtle}>CatBoost доступен на встроенной синтетической истории.</p>}
       {!valid && <p className={p.subtle}>Выберите стресс и две даты в хронологическом порядке.</p>}
       {series.missing_dates.length > 0 && <p className={p.subtle}>
         Срезы без оценки: {series.missing_dates.map(formatDate).join(', ')}.
@@ -264,7 +264,9 @@ function SourceSeries({ sources, portfolio, context, method, portfolioControl, o
     {sources.series.length > 0 && (
       <label>Кривые и сценарии<select value={series?.id ?? ''} onChange={(event) => setChoice(event.target.value)}>
         {!series && <option value="" disabled>Выберите доступную серию</option>}
-        {sources.series.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        {sources.series.map(({ id, label }, index, items) => <option key={id} value={id}>
+          {displayCurveSeries(id, label, items.length > 1 ? index : undefined)}
+        </option>)}
       </select></label>
     )}
   </>;
@@ -312,7 +314,7 @@ export default function DnpvAnalysis({ context, method, onApply, onPortfolio, re
     <h1 className={s.title}>Факторы dNPV</h1>
     {!portfolio && <>
       <RunFactors context={context} />
-      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Открыть демопортфель</a>
+      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Пример факторного анализа</a>
     </>}
     {!source.data && portfolioControl && <section className={p.panel}><div className={p.fieldsRow}>{portfolioControl}</div></section>}
     {portfolio && !source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}

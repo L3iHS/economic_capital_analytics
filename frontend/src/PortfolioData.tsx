@@ -32,7 +32,7 @@ function RunArchive({ selected, revision }: { selected?: string; revision?: stri
           <td>{formatDate(parameters.after_date)}</td>
           <td>{statuses[status]}</td>
           <td><a href={dynamicsHash(id)} className={p.download} aria-current={id === selected ? 'true' : undefined}
-            aria-label={`Открыть расчёт ${id.slice(0, 8)}`}>{id.slice(0, 8)}</a></td>
+            aria-label={`Открыть расчёт за ${formatDate(parameters.before_date)} — ${formatDate(parameters.after_date)}`}>Открыть</a></td>
         </tr>)}</tbody>
       </table>
     </div>}

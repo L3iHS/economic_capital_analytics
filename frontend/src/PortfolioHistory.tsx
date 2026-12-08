@@ -1,22 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import HistoryChart from './components/PortfolioHistoryChart';
 import type { ReportAssistantContext } from './data/assistant';
 import { dynamicsHash, requestCase1 } from './data/case1';
 import { workspaceHash } from './data/portfolioContext';
 import type { HistorySeries, PortfolioHistoryData, Run } from './data/case1';
 import { case1Error } from './data/useCase1Resource';
-import { currencyAmount } from './domain/portfolio';
+import { currencyAmount, displayCurveName, displayCurveSeries } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
 import layout from './PortfolioDynamics.module.css';
-
-const HistoryChart = lazy(() => import('./components/PortfolioHistoryChart'));
-
-function seriesLabel(series: HistorySeries) {
-  return series.scenario_version ? `MOEX · ${series.scenario_version}`
-    : `Контрольные кривые Excel · ${series.id.slice(-8)}`;
-}
 
 type OpenComparison = (id: string, portfolio: string, scenario: string) => void;
 
@@ -80,11 +74,9 @@ function SeriesHistory({
   return <>
     <div className={layout.historyGrid}>
       <div className={layout.historyVisual}>
-        <h3 className={layout.chartTitle}>{scenario ? `dNPV · ${series.scenarios[scenario]}` : metric}</h3>
+        <h3 className={layout.chartTitle}>{scenario ? `dNPV · ${displayCurveName(series.scenarios[scenario]!)}` : metric}</h3>
         <div className={p.historyChart}>
-          <Suspense fallback={<p role="status">Загрузка графика…</p>}>
-            <HistoryChart points={values} metric={metric} currency={series.currency} />
-          </Suspense>
+          <HistoryChart points={values} metric={metric} currency={series.currency} />
         </div>
       </div>
       <form className={layout.historyControls} onSubmit={(event) => { event.preventDefault(); void compare(); }}>
@@ -93,7 +85,7 @@ function SeriesHistory({
           <label>Показатель на графике
             <select aria-label="Показатель на графике" value={scenario} onChange={(event) => setScenario(event.target.value)}>
               <option value="">PV будущих потоков, база</option>
-              {scenarios.map(([id, label]) => <option key={id} value={id}>dNPV · {label}</option>)}
+              {scenarios.map(([id, label]) => <option key={id} value={id}>dNPV · {displayCurveName(label)}</option>)}
             </select>
           </label>
         </div>
@@ -127,13 +119,13 @@ function SeriesHistory({
       <div className={p.tableScroll} role="region" aria-label="Оценки по отчётным датам" tabIndex={0}>
         <table>
           <thead><tr><th scope="col">Отчётная дата</th><th scope="col">{metric}</th>
-            <th scope="col">Дата кривых</th><th scope="col">Версия среза</th></tr></thead>
+            <th scope="col">Дата кривых</th><th scope="col">Расчёт</th></tr></thead>
           <tbody>{values.map(({ point, date, value }) => <tr key={date}>
             <th scope="row">{formatDate(date)}</th>
             <td>{value === null ? 'Нет оценки' : currencyAmount(value, series.currency)}</td>
             <td>{point ? formatDate(point.curve_date) : '—'}</td>
             <td>{point ? <a className={p.download} href={dynamicsHash(point.run, portfolio, scenario)}
-              aria-label={`Открыть расчёт среза на ${formatDate(date)}`}>{point.run.slice(0, 8)}</a> : '—'}</td>
+              aria-label={`Открыть расчёт среза на ${formatDate(date)}`}>Открыть</a> : '—'}</td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -171,7 +163,9 @@ export default function PortfolioHistory({
       </label>
       {series && <label>Кривые и сценарии
         <select value={series.id} onChange={(event) => setSeriesId(event.target.value)}>
-          {history?.series.map((item) => <option key={item.id} value={item.id}>{seriesLabel(item)}</option>)}
+          {history?.series.map((item, index, items) => <option key={item.id} value={item.id}>
+            {displayCurveSeries(item.id, 'Кривые дисконтирования', items.length > 1 ? index : undefined)}
+          </option>)}
         </select>
       </label>}
     </div>;

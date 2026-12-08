@@ -11,8 +11,8 @@
   }
 
   .appWithAssistant .header {
-    gap: 18px;
-    padding-inline: 24px;
+    column-gap: 10px;
+    padding-inline: 18px;
   }
 
   .appWithAssistant .navButton {
@@ -29,10 +29,11 @@
   position: sticky;
   top: 0;
   z-index: 4;
-  display: flex;
-  min-height: 50px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-height: var(--dashboard-header-height);
   align-items: center;
-  gap: 0 clamp(20px, 3vw, 40px);
+  column-gap: clamp(10px, 1.5vw, 22px);
   padding: 0 max(clamp(16px, 2.4vw, 34px), calc((100% - 1440px) / 2 + 24px));
   border-bottom: 1px solid var(--color-rule);
   background: var(--color-background);
@@ -56,7 +57,7 @@
 
 .brand {
   display: inline-flex;
-  flex: 0 0 auto;
+  justify-self: start;
   align-items: center;
   gap: 9px;
   color: var(--color-text);
@@ -80,10 +81,9 @@
 
 .nav {
   display: flex;
-  flex: 1;
   min-width: 0;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 3px;
 }
 
@@ -92,7 +92,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
+  min-height: calc(var(--dashboard-header-height) - 1px);
   padding: 0 10px;
   border-radius: 7px;
   color: var(--color-secondary);
@@ -114,10 +114,6 @@
   transition: opacity var(--transition-quick), transform var(--transition-quick);
 }
 
-.navButton:last-child {
-  margin-left: auto;
-}
-
 .navButton:hover {
   color: var(--color-text);
 }
@@ -133,13 +129,13 @@
 
 .assistantTrigger {
   display: inline-flex;
-  flex: none;
+  justify-self: end;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 0 9px;
   border: 1px solid var(--color-rule);
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   background: transparent;
   color: var(--color-text);
   font-size: 13px;
@@ -151,23 +147,14 @@
   background: var(--color-hover);
 }
 
-.page {
-  animation: page-in var(--transition-quick) both;
-}
-
-@keyframes page-in {
-  from { opacity: .8; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 .actionLink, .backLink {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 5px 10px;
   border: 1px solid var(--color-rule);
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   background: var(--color-surface);
   color: var(--color-text);
   font-size: 13px;
@@ -225,19 +212,17 @@
   flex: 0 1 310px;
   gap: 5px;
   color: var(--color-secondary);
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: .875rem;
 }
 
 .periodSelect {
   width: 100%;
-  min-height: 38px;
-  padding: 7px 34px 7px 12px;
+  min-height: var(--control-height);
+  padding: 6px 10px;
   border: 1px solid var(--color-control);
-  border-radius: 6px;
-  background-color: var(--color-navigation);
+  border-radius: var(--control-radius);
+  background-color: var(--color-background);
   color: var(--color-text);
-  font-size: 14px;
 }
 
 .summaryRow {
@@ -248,65 +233,6 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--panel-radius);
   background: var(--color-surface);
-}
-
-.metrics {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
-  padding-right: 30px;
-}
-
-.metric {
-  min-width: 0;
-  padding: 4px 20px 4px 0;
-}
-
-.metric + .metric {
-  padding-left: 22px;
-  border-left: 1px solid var(--color-rule);
-}
-
-.metricLabel {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--color-secondary);
-  font-size: 14px;
-  line-height: 1.3;
-}
-
-.metricValue {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--color-text);
-  font-family: var(--font-data);
-  font-size: clamp(40px, 3.9vw, 56px);
-  font-weight: 400;
-  font-variant-numeric: lining-nums tabular-nums;
-  letter-spacing: -0.055em;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.metric[data-change="true"] .metricValue {
-  color: var(--color-total);
-}
-
-.metricValue[data-compact="true"] {
-  font-size: clamp(22px, 2.3vw, 36px);
-  letter-spacing: -0.04em;
-}
-
-.unit {
-  color: var(--color-secondary);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0;
-  line-height: 1.4;
 }
 
 .analysis {
@@ -589,10 +515,10 @@
 }
 
 .dismissButton, .retryButton {
-  min-height: 36px;
+  min-height: var(--control-height);
   padding: 7px 12px;
   border: 1px solid var(--color-control);
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   background: transparent;
   color: var(--color-text);
   font-size: 13px;
@@ -724,17 +650,8 @@
   .summaryRow, .workspace {
     grid-template-columns: minmax(0, 1.65fr) minmax(270px, 1fr);
   }
-  .metrics, .chartPanel {
+  .chartPanel {
     padding-right: 22px;
-  }
-  .metric {
-    padding-right: 12px;
-  }
-  .metric + .metric {
-    padding-left: 16px;
-  }
-  .metricValue {
-    font-size: 42px;
   }
   .analysis, .tablePanel {
     padding-left: 22px;
@@ -752,7 +669,7 @@
     grid-row: 1 / 3;
   }
 }
-@media (max-width: 1000px) {
+@media (max-width: 1060px) {
   .header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -761,14 +678,12 @@
   }
   .nav {
     grid-area: 2 / 1 / 3 / -1;
+    flex-wrap: wrap;
     gap: 3px;
   }
   .assistantTrigger {
     grid-area: 1 / 2;
     justify-self: end;
-  }
-  .navButton:last-child {
-    margin-left: 0;
   }
   .navButton {
     min-height: 32px;
@@ -782,7 +697,7 @@
     gap: 20px;
   }
 
-  .metrics, .chartPanel {
+  .chartPanel {
     padding-right: 0;
   }
 
@@ -803,17 +718,8 @@
     flex-basis: auto;
     width: min(100%, 360px);
   }
-  .periodSelect {
-    min-height: 44px;
-  }
   .summaryRow, .workspace {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .metrics {
-    padding: 0 0 20px;
-  }
-  .metricValue {
-    font-size: clamp(37px, 7vw, 48px);
   }
   .analysis {
     padding: 16px 0 0;
@@ -882,24 +788,6 @@
   }
   .navButton svg {
     display: none;
-  }
-  .metric {
-    padding-right: 10px;
-  }
-  .metric + .metric {
-    padding-left: 10px;
-  }
-  .metricLabel {
-    font-size: 12px;
-  }
-  .metricValue {
-    font-size: clamp(31px, 8.5vw, 39px);
-  }
-  .metricValue[data-compact="true"] {
-    font-size: clamp(16px, 4.5vw, 23px);
-  }
-  .unit {
-    font-size: 10px;
   }
   .chartLegend {
     gap: 5px 12px;

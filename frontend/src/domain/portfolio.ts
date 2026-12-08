@@ -6,6 +6,13 @@ export const signedRub = (value: string) => `${formatSignedRub(Number(value))} �
 export const currencyAmount = (value: string, currency: string) =>
   currency === 'RUB' ? rub(value) : `${formatRub(Number(value))} ${currency}`;
 
+export const displayCurveName = (name: string) => name.replace(/ \(Excel\)$/, '');
+
+export function displayCurveSeries(id: string, name: string, index?: number) {
+  const label = id.startsWith('reference:') ? 'Контрольные кривые' : id.startsWith('team2:') ? 'Кривые MOEX' : name;
+  return index === undefined ? label : `${label} · серия ${index + 1}`;
+}
+
 const effects = [
   ['settled_payments_effect', 'Погашенные платежи'],
   ['time_effect', 'Течение времени'],

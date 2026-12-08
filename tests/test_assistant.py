@@ -106,6 +106,8 @@ class AssistantTests(unittest.TestCase):
         excel = self.post({"view": "deal", "sensitivity_source": "excel", "curve_id": "base",
                            "sensitivity_scenario": "principal-up"}, "Какой сценарий сделки?")
         self.assertIn("205 699,95", excel["answer"])
+        self.assertIn("#deal?focus=deal-summary", {source["href"] for source in excel["sources"]})
+        self.assertIn("#deal?focus=deal-scenario-principal-up", {source["href"] for source in excel["sources"]})
         self.assertNotIn("2 056 999", self.post({"view": "deal", "sensitivity_source": "moex", "curve_id": "base"})["answer"])
         cache = SnapshotCache()
         key = cache.remember({"deal": {"id": "123", "report_date": self.after, "pv": {"z": 999}},
