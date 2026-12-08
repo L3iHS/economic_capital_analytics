@@ -43,7 +43,7 @@ export default function PortfolioHistoryChart({ points, metric, currency }: {
         line: { color: theme.primarySeries, width: 2 },
         marker: { color: theme.primarySeries, size: points.map(({ selected }) => selected ? 8 : 5) },
       }]}
-      layout={layout} config={plotConfig} style={{ width: '100%', height: '100%' }} useResizeHandler
+      layout={layout} config={plotConfig} style={{ width: '100%', height: '100%' }}
       onError={() => setError(true)}
     />
   </div>;

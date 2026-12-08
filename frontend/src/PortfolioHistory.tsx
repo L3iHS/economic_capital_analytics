@@ -1,5 +1,7 @@
+import SelectField from './components/SelectField';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
 import HistoryChart from './components/PortfolioHistoryChart';
 import type { ReportAssistantContext } from './data/assistant';
 import { dynamicsHash, requestCase1 } from './data/case1';
@@ -83,29 +85,29 @@ function SeriesHistory({
         {filters}
         <div className={p.fieldsRow}>
           <label>Показатель на графике
-            <select aria-label="Показатель на графике" value={scenario} onChange={(event) => setScenario(event.target.value)}>
+            <SelectField aria-label="Показатель на графике" value={scenario} onValueChange={setScenario}>
               <option value="">PV будущих потоков, база</option>
               {scenarios.map(([id, label]) => <option key={id} value={id}>dNPV · {displayCurveName(label)}</option>)}
-            </select>
+            </SelectField>
           </label>
         </div>
         <div className={`${p.fieldsRow} ${layout.historyDates}`}>
           <label>Первая дата
-            <select aria-label="Первая дата" value={first} onChange={(event) => { setFirst(event.target.value); setError(''); }}>
+            <SelectField aria-label="Первая дата" value={first} onValueChange={(value) => { setFirst(value); setError(''); }}>
               {points.map(({ report_date: day }) => <option key={day} value={day}>{formatDate(day)}</option>)}
-            </select>
+            </SelectField>
           </label>
           <label>Вторая дата
-            <select aria-label="Вторая дата" value={second} onChange={(event) => { setSecond(event.target.value); setError(''); }}>
+            <SelectField aria-label="Вторая дата" value={second} onValueChange={(value) => { setSecond(value); setError(''); }}>
               {points.map(({ report_date: day }) => <option key={day} value={day}>{formatDate(day)}</option>)}
-            </select>
+            </SelectField>
           </label>
         </div>
-        <div className={p.actions}>
+        <div className={`${p.actions} ${layout.historyActions}`}>
           <button className={p.submit} disabled={busy || submitting || first >= second}>
             {submitting ? 'Запускаем сравнение…' : 'Сравнить даты'}
           </button>
-          {scenario && first < second && <a className={p.download}
+          {scenario && first < second && <a className={s.actionLink}
             href={workspaceHash('dnpv-factors', {
               run: matchingRun, portfolio, series: series.id, scenario, before: first, after: second,
             })}>Объяснить изменение dNPV</a>}
@@ -115,7 +117,9 @@ function SeriesHistory({
       </form>
     </div>
     <details>
-      <summary className={p.sectionToggle}>Оценки по датам</summary>
+      <summary className={`${s.actionLink} ${layout.historyToggle}`}>
+        <ChevronRight size={15} aria-hidden="true" />Оценки по датам
+      </summary>
       <div className={p.tableScroll} role="region" aria-label="Оценки по отчётным датам" tabIndex={0}>
         <table>
           <thead><tr><th scope="col">Отчётная дата</th><th scope="col">{metric}</th>
@@ -154,19 +158,19 @@ export default function PortfolioHistory({
   if (!portfolios.length && !fallback) return null;
   const filters = portfolios.length > 0 && <div className={p.fieldsRow}>
       <label>Портфель
-        <select aria-label="Портфель" value={portfolio ?? ''} onChange={(event) => {
-          window.location.hash = dynamicsHash(undefined, event.target.value);
+        <SelectField aria-label="Портфель" value={portfolio ?? ''} onValueChange={(value) => {
+          window.location.hash = dynamicsHash(undefined, value);
         }}>
           <option value="" disabled>Выберите портфель</option>
           {portfolios.map((id) => <option key={id} value={id}>{id}</option>)}
-        </select>
+        </SelectField>
       </label>
       {series && <label>Кривые и сценарии
-        <select value={series.id} onChange={(event) => setSeriesId(event.target.value)}>
+        <SelectField value={series.id} onValueChange={setSeriesId}>
           {history?.series.map((item, index, items) => <option key={item.id} value={item.id}>
             {displayCurveSeries(item.id, 'Кривые дисконтирования', items.length > 1 ? index : undefined)}
           </option>)}
-        </select>
+        </SelectField>
       </label>}
     </div>;
   return <section className={p.panel} aria-labelledby="portfolio-history">

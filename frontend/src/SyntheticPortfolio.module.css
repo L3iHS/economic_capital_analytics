@@ -34,7 +34,7 @@
   gap: 4px;
 }
 
-.fieldsRow input, .fieldsRow select {
+.fieldsRow input:not([aria-hidden="true"]) {
   width: 100%;
   min-height: var(--control-height);
   padding: 6px 10px;

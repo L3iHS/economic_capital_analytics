@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import DeltaBarChart from './components/DeltaBarChart';
@@ -72,10 +73,10 @@ export default function PortfolioComparison({ run, scenario, onScenario, renderH
           {generated && !curves.length && <p className={layout.context}>Ставка {Number(parameters.discount_rate) * 100}%</p>}
         </div>
         {curves.length > 0 && <div className={p.fieldsRow}>
-          <label>Кривая для сравнения<select aria-label="Кривая для сравнения" value={scenario}
-            onChange={(event) => onScenario(event.target.value)}>
+          <label>Кривая для сравнения<SelectField aria-label="Кривая для сравнения" value={scenario}
+            onValueChange={onScenario}>
             {curves.map(([key, name]) => <option key={key} value={key}>{displayCurveName(name)}</option>)}
-          </select></label>
+          </SelectField></label>
         </div>}
       </div>
       <dl className={layout.kpis}>

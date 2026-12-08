@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { Change, Deal, DnpvChange, PaymentPeriod, ReportDates, Run } from './data/case1';
 import { availableEffects, rub, signedRub } from './domain/portfolio';
@@ -23,11 +24,11 @@ export function DnpvMetrics({ change, parameters }: { change: DnpvChange; parame
 export function ReportDateSelect({ run, period, onChange }: {
   run: Run; period: PaymentPeriod; onChange: (period: PaymentPeriod) => void;
 }) {
-  return <label>Отчётная дата<select value={period} onChange={(event) =>
-    onChange(event.target.value === 'before' ? 'before' : 'after')}>
+  return <label>Отчётная дата<SelectField value={period} onValueChange={(value) =>
+    onChange(value === 'before' ? 'before' : 'after')}>
     <option value="after">{formatDate(run.parameters.after_date)}</option>
     <option value="before">{formatDate(run.parameters.before_date)}</option>
-  </select></label>;
+  </SelectField></label>;
 }
 
 export function DealTable({ deals, scenario, stress, selected, onSelect }: {

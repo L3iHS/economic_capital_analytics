@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useState } from 'react';
 import MonthlyPaymentsChart from './components/MonthlyPaymentsChart';
 import { runPath } from './data/case1';
@@ -36,9 +37,9 @@ export default function PortfolioPayments({ run, period, onPeriod }: {
     <div className={p.fieldsRow}>
       <ReportDateSelect run={run} period={period} onChange={onPeriod} />
       {data && overview && data.currencies.length > 1 && <label>Валюта
-        <select value={overview.currency} onChange={(event) => setCurrency(event.target.value)}>
-          {data.currencies.map(({ currency }) => <option key={currency}>{currency}</option>)}
-        </select>
+        <SelectField value={overview.currency} onValueChange={setCurrency}>
+          {data.currencies.map(({ currency }) => <option key={currency} value={currency}>{currency}</option>)}
+        </SelectField>
       </label>}
     </div>
     {error && <LoadError error={error} retry={retry} />}

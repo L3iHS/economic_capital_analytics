@@ -69,6 +69,6 @@ export default function CurveChart({ curves, selectedId, dealRate }: {
   if (error) return <p role="alert">График недоступен. Ставки и PV показаны в таблице.</p>;
   return <div role="img" aria-label="Ставки дисконтирования по срокам для каждой кривой" style={{ width: '100%', height: '100%' }}>
     <Plot data={figure.data} layout={figure.layout} config={plotConfig}
-      style={{ width: '100%', height: '100%' }} useResizeHandler onError={() => setError(true)} />
+      style={{ width: '100%', height: '100%' }} onError={() => setError(true)} />
   </div>;
 }

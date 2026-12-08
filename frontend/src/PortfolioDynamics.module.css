@@ -193,6 +193,26 @@
   flex: 1 1 100%;
 }
 
+.historyToggle {
+  cursor: pointer;
+}
+
+.historyActions {
+  gap: 8px;
+}
+
+.historyToggle::-webkit-details-marker {
+  display: none;
+}
+
+.historyToggle svg {
+  transition: transform var(--transition-quick);
+}
+
+details[open] > .historyToggle svg {
+  transform: rotate(90deg);
+}
+
 .historyControls .historyDates {
   gap: 8px;
 }

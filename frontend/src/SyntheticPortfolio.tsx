@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { creditPortfolio, generatorRunKey, requestCase1, runPath } from './data/case1';
@@ -97,10 +98,10 @@ export default function SyntheticPortfolio({ onOpenRun }: { onOpenRun: (id: stri
         </div>
         <PortfolioSettings key={settingsKey} count={Number(form.count)} options={portfolio} onChange={setPortfolio} />
         <div className={p.fieldsRow}>
-          <label>Кривые дисконтирования<select value={valuation} onChange={(event) =>
-            setValuation(event.target.value === 'flat' ? 'flat' : 'team2')}>
+          <label>Кривые дисконтирования<SelectField value={valuation} onValueChange={(value) =>
+            setValuation(value === 'flat' ? 'flat' : 'team2')}>
             <option value="team2">MOEX · базовая и 6 стрессов</option><option value="flat">Плоская ставка</option>
-          </select></label>
+          </SelectField></label>
           {valuation === 'flat' && <label>Ставка дисконтирования, %
             <input type="number" step="any" min="-99.999999" required value={form.percent}
               onChange={(event) => change('percent', event.target.value)} /></label>}

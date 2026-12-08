@@ -1,11 +1,8 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import createPlotlyComponent from 'react-plotly.js/factory';
-import Plotly from 'plotly.js-finance-dist-min';
+import { Plot, plotConfig } from './plotTheme';
 import type { Annotation, Data, Layout } from 'plotly.js';
 import type { AnalysisResult } from '../domain/types';
 import { deriveOverview, formatSigned, formatValue } from '../domain/analysis';
-
-const Plot = createPlotlyComponent(Plotly);
 
 function subscribeResize(callback: () => void) {
   window.addEventListener('resize', callback);
@@ -111,8 +108,7 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
   return <div role="img" aria-label={`Разложение изменения ${result.metric.name}. Для выбора фактора клавиатурой используйте таблицу.`}
     style={{ width: '100%', height: '100%' }}>
     <Plot data={figure.data} layout={figure.layout}
-      config={{ displayModeBar: false, displaylogo: false, responsive: true, scrollZoom: false, locale: 'ru' }}
-      style={{ width: '100%', height: '100%' }} useResizeHandler onError={() => setError(true)}
+      config={plotConfig} style={{ width: '100%', height: '100%' }} onError={() => setError(true)}
       onClick={(event: { points?: { customdata?: unknown }[] }) => {
         const custom = event.points?.[0]?.customdata;
         if (Array.isArray(custom) && typeof custom[0] === 'string'

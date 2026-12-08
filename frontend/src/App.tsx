@@ -65,27 +65,23 @@ export default function App() {
   const context = contextForWorkspace(page, readPortfolioContext(params));
   if (oldPortfolioLink && legacyRun) context.run = legacyRun;
   const { run, portfolio } = context;
+  const assistantScope = page === 'deal' ? '#deal' : hash;
   const reportAssistantContext: ReportAssistantContext = useCallback((selection, label) => {
-    setAssistantSelection((previous) => selection ? { hash, selection, label } : previous?.hash === hash ? null : previous);
-  }, [hash]);
+    setAssistantSelection((previous) => selection ? { hash: assistantScope, selection, label }
+      : previous?.hash === assistantScope ? null : previous);
+  }, [assistantScope]);
   const closeAssistant = useCallback(() => {
     setAssistantOpen(false);
     window.requestAnimationFrame(() => assistantButton.current?.focus({ preventScroll: true }));
   }, []);
 
   function navigateToSource(href: string) {
-    setAssistantOpen(false);
+    if (window.matchMedia('(max-width: 640px)').matches) setAssistantOpen(false);
     if (href === locationHash()) {
       if (href.startsWith('#deal?focus=')) setSourceVisit((visit) => visit + 1);
       else window.requestAnimationFrame(() => document.getElementById('dashboard-content')?.focus());
     }
   }
-
-  useEffect(() => {
-    if (!window.matchMedia('(min-width: 1360px)').matches) return;
-    const frame = window.requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-    return () => window.cancelAnimationFrame(frame);
-  }, [assistantOpen]);
 
   const previousPage = useRef(page);
   useEffect(() => {
@@ -109,7 +105,7 @@ export default function App() {
   const generatorHref = workspaceHash('portfolio', context, { generator: '1' });
   const overviewHref = workspaceHash('npv', context);
   const view = assistantViews[page] ?? 'overview';
-  const viewSelection = assistantSelection?.hash === hash ? assistantSelection : null;
+  const viewSelection = assistantSelection?.hash === assistantScope ? assistantSelection : null;
   const portfolioView = view === 'overview' || view === 'factors' || view === 'deals';
   const assistantContext: AssistantContext = {
     view,

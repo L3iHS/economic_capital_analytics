@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { FileUp } from 'lucide-react';
@@ -26,6 +27,7 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [valuation, setValuation] = useState('team2');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,6 +55,7 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
         before_date: beforeDate, after_date: afterDate, before_csv, after_csv,
       });
       formElement.reset();
+      setValuation('team2');
       onStart(started.id, portfolioId);
     } catch (reason) {
       setError(case1Error(reason));
@@ -72,10 +75,10 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
             <small id="portfolio-id-format">Латинские буквы, цифры, дефис и подчёркивание</small>
           </label>
           <label>Кривые дисконтирования
-            <select name="valuation">
+            <SelectField name="valuation" value={valuation} onValueChange={setValuation}>
               <option value="team2">MOEX</option>
               <option value="reference">Контрольные кривые Excel</option>
-            </select>
+            </SelectField>
           </label>
         </div>
         <div className={p.fieldsRow}>

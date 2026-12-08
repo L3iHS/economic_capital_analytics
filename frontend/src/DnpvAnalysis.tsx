@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ReportAssistantContext } from './data/assistant';
@@ -122,9 +123,9 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
       <summary className={p.sectionToggle}>Вклад по видам сделок и договорам</summary>
       <div className={p.fieldsRow}>
         <label>Фактор для детализации
-          <select value={factor} onChange={(event) => setFactor(event.target.value)}>
+          <SelectField value={factor} onValueChange={setFactor}>
             {entries.map(([key]) => <option value={key} key={key}>{factorLabel(key)}</option>)}
-          </select>
+          </SelectField>
         </label>
       </div>
       {value.segments.length > 0 && <dl className={p.contributions}>
@@ -154,10 +155,10 @@ function Monthly({ result, select }: { result: AnalysisResult; select: (before: 
   return <section className={p.panel} aria-label="Факторы по месяцам">
     <h2 className={s.sectionTitle}>Факторы по месяцам</h2>
     <div className={p.fieldsRow}><label>Вклад в таблице
-      <select value={focus} onChange={(event) => setFocus(event.target.value)}>
+      <SelectField value={focus} onValueChange={setFocus}>
         <option value="">Крупнейший фактор месяца</option>
         {factors.map((key) => <option key={key} value={key}>{factorLabel(key)}</option>)}
-      </select></label>
+      </SelectField></label>
     </div>
     {result.gaps.length > 0 && <p className={p.subtle}>Между срезами есть пропуски: {
       result.gaps.map(({ before, after }) => `${formatDate(before)}–${formatDate(after)}`).join(', ')
@@ -216,25 +217,25 @@ function AnalysisControls({ portfolio, series, model, initial, sources, onApply,
       <h2 className={s.sectionTitle} id="factor-filters">Параметры анализа</h2>
       <form className={`${p.fieldsRow} ${p.search}`} onSubmit={(event) => { event.preventDefault(); if (valid) apply(draft); }}>
         {sources}
-        <label>Метод<select value={draft.method} onChange={(event) =>
-          setDraft({ ...draft, method: event.target.value as Method })}>
+        <label>Метод<SelectField value={draft.method} onValueChange={(value) =>
+          setDraft({ ...draft, method: value as Method })}>
           <option value="direct">Калькулятор + значения Шепли</option>
           {model && <option value="model">CatBoost + TreeSHAP</option>}
-        </select></label>
-        <label>Стресс<select aria-label="Стресс" value={draft.scenario} onChange={(event) => setDraft({ ...draft, scenario: event.target.value })}>
+        </SelectField></label>
+        <label>Стресс<SelectField aria-label="Стресс" value={draft.scenario} onValueChange={(value) => setDraft({ ...draft, scenario: value })}>
           <option value="" disabled>Выберите стресс</option>
           {scenarios.map(([key, label]) => <option key={key} value={key}>{displayCurveName(label)}</option>)}
-        </select></label>
-        <label>Первая дата<select aria-label="Первая дата" value={draft.before}
-          onChange={(event) => setDraft({ ...draft, before: event.target.value })}>
+        </SelectField></label>
+        <label>Первая дата<SelectField aria-label="Первая дата" value={draft.before}
+          onValueChange={(value) => setDraft({ ...draft, before: value })}>
           {!series.dates.includes(draft.before) && <option value={draft.before}>{formatDate(draft.before)} · нет оценки</option>}
           {series.dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
-        </select></label>
-        <label>Вторая дата<select aria-label="Вторая дата" value={draft.after}
-          onChange={(event) => setDraft({ ...draft, after: event.target.value })}>
+        </SelectField></label>
+        <label>Вторая дата<SelectField aria-label="Вторая дата" value={draft.after}
+          onValueChange={(value) => setDraft({ ...draft, after: value })}>
           {!series.dates.includes(draft.after) && <option value={draft.after}>{formatDate(draft.after)} · нет оценки</option>}
           {series.dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
-        </select></label>
+        </SelectField></label>
         <button className={p.submit} disabled={!valid}>Рассчитать</button>
       </form>
       {!valid && <p className={p.subtle}>Выберите стресс и две даты в хронологическом порядке.</p>}
@@ -262,12 +263,12 @@ function SourceSeries({ sources, portfolio, context, method, portfolioControl, o
   const sourceControls = <>
     {portfolioControl}
     {sources.series.length > 0 && (
-      <label>Кривые и сценарии<select value={series?.id ?? ''} onChange={(event) => setChoice(event.target.value)}>
+      <label>Кривые и сценарии<SelectField value={series?.id ?? ''} onValueChange={setChoice}>
         {!series && <option value="" disabled>Выберите доступную серию</option>}
         {sources.series.map(({ id, label }, index, items) => <option key={id} value={id}>
           {displayCurveSeries(id, label, items.length > 1 ? index : undefined)}
         </option>)}
-      </select></label>
+      </SelectField></label>
     )}
   </>;
   return series && series.dates.length >= 2 && Object.keys(series.scenarios).length > 0
@@ -306,9 +307,9 @@ export default function DnpvAnalysis({ context, method, onApply, onPortfolio, re
     ? `${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio)}` : null);
   const portfolios = (source.data ?? source.previous?.data)?.portfolios ?? [];
   const portfolioControl = portfolios.length > 0 && <label>Портфель
-    <select aria-label="Портфель" value={portfolio} onChange={(event) => onPortfolio(event.target.value)}>
+    <SelectField aria-label="Портфель" value={portfolio} onValueChange={onPortfolio}>
       {portfolios.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-    </select>
+    </SelectField>
   </label>;
   return <div className={p.layout}>
     <h1 className={s.title}>Факторы dNPV</h1>

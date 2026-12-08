@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowRight, ArrowUp, LoaderCircle, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, ChevronRight, LoaderCircle, X } from 'lucide-react';
 import { askAssistant, assistantQuestionLimit, sourceLink } from './data/assistant';
 import type { AssistantContext, AssistantTurn, AssistantView } from './data/assistant';
 import s from './AssistantPanel.module.css';
@@ -43,7 +43,7 @@ function SourceDocument({ url, label }: { url: string; label: string }) {
     if (!isOpen) setFailed(false);
     setExpanded(isOpen);
   }}>
-    <summary>{label}</summary>
+    <summary><ChevronRight size={13} aria-hidden="true" />{label}</summary>
     {text !== undefined ? <p className={s.sourceText}>{text}</p>
       : failed ? <p role="alert">Не удалось открыть методичку.</p> : <p role="status">Загружаем методичку…</p>}
   </details>;
@@ -53,7 +53,7 @@ function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavig
   if (reply.mode !== 'local' && !reply.sources.length) return null;
   return <div className={s.references}>
     {reply.mode === 'local' && <p className={s.mode}>{reply.notice ?? 'Справка по данным дашборда'}</p>}
-    {reply.sources.length > 0 && <ul aria-label="Источники ответа">
+    {reply.sources.length > 0 && <ul role="list" aria-label="Источники ответа">
       {reply.sources.map(({ label, href }, index) => {
         const url = sourceLink(href);
         return <li key={index}>{url?.startsWith('/api/') ? <SourceDocument url={url} label={label} />

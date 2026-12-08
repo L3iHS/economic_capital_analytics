@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { Component, useEffect, useState } from 'react';
 import DeltaBarChart from './components/DeltaBarChart';
 import CurveChart from './components/CurveChart';
@@ -174,22 +175,22 @@ export default function DealSensitivityPage({ reportAssistantContext, sourceFocu
       <div className={d.selectionControls}>
         <label className={s.selectorLabel}>
           <span>Источник кривых</span>
-          <select className={s.periodSelect} value={source} onChange={(event) => {
+          <SelectField value={source} onValueChange={(value) => {
             setResource({ status: 'loading' });
             setSelectedCurveId(null);
             setScenarioId(null);
-            setSource(event.target.value === 'moex' ? 'moex' : 'excel');
+            setSource(value === 'moex' ? 'moex' : 'excel');
           }}>
             <option value="excel">Excel</option>
             <option value="moex">MOEX</option>
-          </select>
+          </SelectField>
         </label>
         <label className={s.selectorLabel}>
           <span>Кривая оценки</span>
-          <select className={s.periodSelect} disabled={!curve} value={curveId ?? ''} onChange={(event) => setSelectedCurveId(event.target.value)}>
+          <SelectField disabled={!curve} value={curveId ?? ''} onValueChange={setSelectedCurveId}>
             {!curve && <option value="">—</option>}
             {result?.curves.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          </SelectField>
         </label>
       </div>
     </div>

@@ -50,7 +50,7 @@ export default function DeltaBarChart({ items, selectedKey, onSelect, label }: {
   if (error) return <p role="alert">График недоступен. Значения показаны в таблице.</p>;
   return <div role="img" aria-label={label} style={{ width: '100%', height: '100%' }}>
     <Plot data={figure.data} layout={figure.layout} config={plotConfig}
-      style={{ width: '100%', height: '100%' }} useResizeHandler onError={() => setError(true)}
+      style={{ width: '100%', height: '100%' }} onError={() => setError(true)}
       onClick={(event: { points?: { customdata?: unknown }[] }) => {
         const custom = event.points?.[0]?.customdata;
         if (onSelect && Array.isArray(custom) && typeof custom[0] === 'string') onSelect(custom[0]);

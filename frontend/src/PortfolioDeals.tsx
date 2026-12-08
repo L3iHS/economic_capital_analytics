@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ReportAssistantContext } from './data/assistant';
@@ -132,10 +133,10 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
         </form>
         {searchError && <p role="alert">{searchError}</p>}
         <div className={`${p.fieldsRow} ${layout.dealToolbar}`}>
-          {scenarios && <label>Кривая для сравнения<select aria-label="Кривая для сравнения" value={scenario}
-            onChange={(event) => onContext(contextFromRun(run, event.target.value), selected)}>
+          {scenarios && <label>Кривая для сравнения<SelectField aria-label="Кривая для сравнения" value={scenario}
+            onValueChange={(value) => onContext(contextFromRun(run, value), selected)}>
             {Object.entries(scenarios).map(([key, name]) => <option key={key} value={key}>{displayCurveName(name)}</option>)}
-          </select></label>}
+          </SelectField></label>}
           {!filter && total !== undefined && total > 0 && <PageControls kind="сделок" offset={offset} total={total}
             pageSize={pageSize} count={Math.min(pageSize, total - offset)} onChange={setOffset} />}
         </div>

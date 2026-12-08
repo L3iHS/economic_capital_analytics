@@ -1,3 +1,4 @@
+import SelectField from './components/SelectField';
 import { useEffect, useState } from 'react';
 import { creditPortfolio, dealTypes, requestCase1 } from './data/case1';
 import type { Composition, PortfolioOptions } from './data/case1';
@@ -47,17 +48,17 @@ export default function PortfolioSettings({ count, options, onChange }: {
 
   return <>
     <div className={p.fieldsRow}>
-      <label>Состав<select value={mixed ? 'mixed' : 'credit'} onChange={(event) => {
-        const nextMixed = event.target.value === 'mixed';
+      <label>Состав<SelectField value={mixed ? 'mixed' : 'credit'} onValueChange={(value) => {
+        const nextMixed = value === 'mixed';
         setMixed(nextMixed);
         onChange({ ...options, shares: nextMixed ? [25, 25, 25, 25] : creditPortfolio.shares });
       }}>
         <option value="credit">Только кредиты</option><option value="mixed">Кредиты и депозиты</option>
-      </select></label>
-      <label>Периодичность<select value={options.periods.join(',')} onChange={(event) =>
-        onChange({ ...options, periods: event.target.value === '1' ? [1] : event.target.value === '3' ? [3] : [1, 3] })}>
+      </SelectField></label>
+      <label>Периодичность<SelectField value={options.periods.join(',')} onValueChange={(value) =>
+        onChange({ ...options, periods: value === '1' ? [1] : value === '3' ? [3] : [1, 3] })}>
         <option value="1,3">Месяц или квартал</option><option value="1">Ежемесячно</option><option value="3">Ежеквартально</option>
-      </select></label>
+      </SelectField></label>
     </div>
     <Range label="Срок, мес." values={options.term_months} min={1} max={360}
       onChange={(term_months) => onChange({ ...options, term_months })} />

@@ -30,4 +30,4 @@ export function plotTheme() {
   };
 }
 
-export const plotConfig = { displayModeBar: false, displaylogo: false, responsive: true, scrollZoom: false, locale: 'ru' } as const;
+export const plotConfig = { displayModeBar: false, displaylogo: false, scrollZoom: false, locale: 'ru' } as const;

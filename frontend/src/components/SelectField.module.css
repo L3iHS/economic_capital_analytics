@@ -1,0 +1,101 @@
+.trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-control);
+  border-radius: var(--control-radius);
+  background: var(--color-background);
+  color: var(--color-text);
+  text-align: left;
+  transition: background-color var(--transition-quick), border-color var(--transition-quick);
+}
+
+.trigger:enabled:hover, .trigger[data-state="open"] {
+  background: var(--color-hover);
+}
+
+.trigger:disabled {
+  opacity: .6;
+}
+
+:root[data-pointer-input] .trigger:focus-visible {
+  outline: none;
+}
+
+.trigger > svg {
+  flex: none;
+  color: var(--color-secondary);
+  transition: transform var(--transition-quick);
+}
+
+.trigger[data-state="open"] > svg {
+  transform: rotate(180deg);
+}
+
+.value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu {
+  z-index: 8;
+  min-width: var(--radix-select-trigger-width);
+  max-width: var(--radix-select-content-available-width);
+  max-height: min(320px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border: 1px solid var(--color-control);
+  border-radius: var(--control-radius);
+  background: var(--color-elevated);
+  box-shadow: 0 8px 22px rgb(0 0 0 / .22);
+  color: var(--color-text);
+  font-size: .875rem;
+}
+
+.options {
+  padding: 4px;
+}
+
+.option {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color var(--transition-quick);
+}
+
+.option:focus-visible {
+  outline: none;
+}
+
+.option[data-state="checked"] {
+  background: var(--color-accent-surface);
+}
+
+.option:not([data-disabled]):is([data-highlighted], :hover) {
+  background: var(--color-hover);
+}
+
+.option[data-state="checked"]:not([data-disabled]):is([data-highlighted], :hover) {
+  background: color-mix(in srgb, var(--color-hover) 84%, var(--color-accent));
+}
+
+.option[data-disabled] {
+  color: var(--color-secondary);
+  cursor: default;
+}
+
+.scrollButton {
+  display: grid;
+  height: 22px;
+  place-items: center;
+  background: var(--color-elevated);
+  color: var(--color-secondary);
+}

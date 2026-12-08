@@ -21,6 +21,6 @@ export default function MonthlyPaymentsChart({ months, principal, interest, curr
       zerolinecolor: theme.secondary },
   };
   return <div role="img" aria-label={`Тело долга и проценты по месяцам, ${currency}`} style={{ height: '100%' }}>
-    <Plot data={data} layout={layout} config={plotConfig} style={{ width: '100%', height: '100%' }} useResizeHandler />
+    <Plot data={data} layout={layout} config={plotConfig} style={{ width: '100%', height: '100%' }} />
   </div>;
 }

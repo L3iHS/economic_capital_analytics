@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.2",
+    "@radix-ui/react-select": "2.4.2",
     "lucide-react": "1.88.0",
     "plotly.js-finance-dist-min": "4.1.1",
     "react": "19.3.0",
