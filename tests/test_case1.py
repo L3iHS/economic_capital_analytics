@@ -66,9 +66,58 @@ class Case1Tests(unittest.TestCase):
         mime = BytesParser(policy=policy.default).parsebytes(
             f"Content-Type: {header}\r\n\r\n".encode() + request.data
         )
-        file, = mime.iter_parts()
+        file, include_cashflow = mime.iter_parts()
         self.assertEqual(file.get_param("name", header="content-disposition"), "file")
         self.assertEqual(file.get_payload(decode=True), portfolio.encode())
+        self.assertEqual(include_cashflow.get_param("name", header="content-disposition"), "include_cashflow")
+        self.assertEqual(include_cashflow.get_payload(decode=True), b"true")
+
+    @patch("economic_capital.case1.client.urlopen")
+    def test_detailed_response_preserves_payments_and_rejects_skipped_deals(self, urlopen):
+        portfolio, legacy = self.deposit_response()
+        flows = [{**flow, "scenario": "Baseline"} for flow in legacy["cashflows"]]
+        detailed = {"results": [{"deal_id": flows[0]["deal_id"], "cashflow": flows}]}
+
+        def request(result):
+            urlopen.return_value = io.BytesIO(json.dumps(result).encode())
+            return request_cashflows(portfolio, "http://calculator")
+
+        self.assertEqual(schedules_from_response(portfolio, request(detailed)),
+                         schedules_from_response(portfolio, legacy))
+        for invalid, message in (
+            ({"results": []}, "batch counts"),
+            ({**detailed, "deals_loaded": 0}, "batch counts"),
+            ({"errors": [{"deal_id": 1, "error": "zero current principal"}]}, "zero current principal"),
+            ({"results": detailed["results"] * 2}, "duplicate deal ID"),
+            ({"results": [{"deal_id": flows[0]["deal_id"], "cashflow": [{**flows[0], "scenario": "Parallel_Up"}]}]},
+             "scenario-dependent"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, message):
+                request(invalid)
+
+    @patch("economic_capital.case1.client.urlopen")
+    def test_detailed_cashflow_requests_respect_calculator_limit(self, urlopen):
+        portfolio = "deal_id;currency_id\n" + "".join(f"{i};RUB\n" for i in range(1, 102))
+        requested = []
+
+        def reply(request, **_):
+            content_type = request.get_header("Content-type")
+            mime = BytesParser(policy=policy.default).parsebytes(
+                f"Content-Type: {content_type}\r\n\r\n".encode() + request.data
+            )
+            file, _ = mime.iter_parts()
+            rows = csv.DictReader(io.StringIO(file.get_payload(decode=True).decode()), delimiter=";")
+            ids = [int(row["deal_id"]) for row in rows]
+            requested.append(ids)
+            details = {"results": [{"deal_id": deal_id,
+                                    "cashflow": [{"deal_id": deal_id, "scenario": "Baseline"}]} for deal_id in ids]}
+            return io.BytesIO(json.dumps(details).encode())
+
+        urlopen.side_effect = reply
+        result = request_cashflows(portfolio, "http://calculator")
+        self.assertEqual([len(batch) for batch in requested], [100, 1])
+        self.assertEqual(result["deals_loaded"], 101)
+        self.assertEqual([flow["deal_id"] for flow in result["cashflows"]], list(range(1, 102)))
 
     def test_valuation_keeps_signed_cash_and_ignores_repricing_balances(self):
         csv_text, payload = self.deposit_response()
