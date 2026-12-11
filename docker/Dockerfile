@@ -7,6 +7,7 @@ RUN npm run build
 
 FROM nginx:stable-alpine AS dashboard
 COPY --from=frontend /app/dist/ /usr/share/nginx/html/
+RUN chmod -R a+rX /usr/share/nginx/html
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 
 FROM python:3.12-slim-bookworm AS analytics
