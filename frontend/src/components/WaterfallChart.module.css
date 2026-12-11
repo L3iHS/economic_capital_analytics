@@ -1,0 +1,57 @@
+.chart {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  font: inherit;
+}
+
+.chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: inherit;
+}
+
+.grid { stroke: var(--color-rule); stroke-dasharray: 2 4; }
+.zero { stroke: var(--color-control); }
+.connector { stroke: var(--color-residual); stroke-dasharray: 2 3; opacity: .65; }
+.axisLabel, .category { fill: var(--color-secondary); font-size: 11px; }
+.value { fill: var(--color-text); font-size: 11px; font-weight: 600; }
+
+.step[data-factor='true'] { cursor: pointer; }
+.highlight { fill: transparent; transition: fill var(--transition-quick); }
+.step[data-selected='true'] .highlight { fill: color-mix(in srgb, var(--color-accent) 11%, transparent); }
+.step[data-hovered='true'] .highlight { fill: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+.step > :not(.highlight) { pointer-events: none; }
+
+.bar[data-tone='positive'] { fill: color-mix(in srgb, var(--color-positive) 85%, var(--color-surface)); }
+.bar[data-tone='negative'] { fill: color-mix(in srgb, var(--color-negative) 88%, var(--color-surface)); }
+.bar[data-tone='residual'] { fill: var(--color-residual); }
+.bar[data-tone='total'] { fill: color-mix(in srgb, var(--color-total) 72%, var(--color-surface)); }
+
+.tooltip {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: 2px;
+  inline-size: max-content;
+  max-inline-size: min(180px, 75%);
+  left: clamp(92px, var(--point-x), calc(100% - 92px));
+  top: var(--point-y);
+  padding: 7px 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: 9px;
+  background: var(--color-elevated);
+  box-shadow: 0 5px 14px rgb(0 0 0 / 22%);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.tooltip[data-below='true'] { transform: translateX(-50%); }
+.tooltip strong { font-weight: 650; }
+.tooltip span { color: var(--color-secondary); font-variant-numeric: tabular-nums; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

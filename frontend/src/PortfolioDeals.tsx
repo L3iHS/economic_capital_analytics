@@ -118,19 +118,23 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
 
   return <>
     <section className={p.panel} aria-labelledby="portfolio-deal-list">
-      <header className={`${layout.dealListHeader} ${layout.dotted}`}>
-        <h2 className={s.sectionTitle} id="portfolio-deal-list">Список сделок</h2>
-        <p className={layout.context}>{formatDate(run.parameters.before_date)} → {formatDate(run.parameters.after_date)}</p>
-        <form className={`${p.fieldsRow} ${p.search}`} onSubmit={findDeal}>
-          <label>Номер сделки<input type="search" inputMode="numeric" value={search} onChange={(event) => {
-            setSearch(event.target.value);
-            setSearchError('');
-          }} /></label>
-          <button className={p.submit} type="submit">Найти сделку</button>
-          {filter && <button className={s.retryButton} type="button" onClick={() => {
-            setSearch(''); setSearchError(''); setFilter(''); setOffset(0);
-          }}>Показать все сделки</button>}
-        </form>
+      <header className={layout.dealListHeader}>
+        <div className={layout.pageHeader}>
+          <div>
+            <h2 className={s.sectionTitle} id="portfolio-deal-list">Список сделок</h2>
+            <p className={layout.context}>{formatDate(run.parameters.before_date)} → {formatDate(run.parameters.after_date)}</p>
+          </div>
+          <form className={`${p.fieldsRow} ${layout.dealSearch}`} onSubmit={findDeal}>
+            <label>Номер сделки<input type="search" inputMode="numeric" value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              setSearchError('');
+            }} /></label>
+            <button className={p.submit} type="submit">Найти сделку</button>
+            {filter && <button className={s.retryButton} type="button" onClick={() => {
+              setSearch(''); setSearchError(''); setFilter(''); setOffset(0);
+            }}>Показать все сделки</button>}
+          </form>
+        </div>
         {searchError && <p role="alert">{searchError}</p>}
         <div className={`${p.fieldsRow} ${layout.dealToolbar}`}>
           {scenarios && <label>Кривая для сравнения<SelectField aria-label="Кривая для сравнения" value={scenario}

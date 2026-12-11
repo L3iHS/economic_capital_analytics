@@ -11,6 +11,7 @@ from uuid import uuid4
 from .assistant_contract import Screen
 from .assistant_knowledge import Evidence, ROOT
 from .case1.dnpv_analysis_api import analysis_series, selected_period
+from .case1.dnpv_demo import PORTFOLIO
 
 LABELS = {
     "time": "Течение времени", "cashflows": "График платежей", "curves": "Кривые дисконтирования",
@@ -32,6 +33,24 @@ class MissingEvidence(ValueError):
 
 def money(value) -> str:
     return format(Decimal(str(value)), ",.2f").replace(",", " ").replace(".", ",")
+
+
+def portfolio_name(portfolio_id):
+    if portfolio_id == PORTFOLIO:
+        return "Синтетический портфель"
+    if portfolio_id == "local-review":
+        return "Контрольный портфель"
+    return portfolio_id or "Загруженный портфель"
+
+
+def curve_series_name(series_id):
+    if series_id.startswith("team2:"):
+        return "кривые MOEX"
+    if series_id.startswith("reference:"):
+        return "контрольные кривые"
+    if series_id == PORTFOLIO:
+        return "синтетические кривые"
+    return "выбранные кривые"
 
 
 def workspace_href(ctx: Screen, *, focus: str | None = None) -> str:
@@ -90,7 +109,8 @@ def factor_history(store, ctx):
     except (ValueError, OSError, ImportError) as exc:
         raise MissingEvidence("Результат факторного анализа для этого метода и периода недоступен.") from exc
     unit = series["currency"]
-    title = f"{ctx.portfolio_id}, {series['label']}, {series['scenarios'][ctx.scenario]}, {before} → {after}"
+    title = (f"{portfolio_name(ctx.portfolio_id)}, {curve_series_name(series['id'])}, "
+             f"{series['scenarios'][ctx.scenario]}, {before} → {after}")
     result = [as_evidence("Изменение dNPV", values(title, "dNPV", data["dnpv_before"], data["dnpv_after"],
                                                     data["delta"], unit), ctx)]
     method = "TreeSHAP, вклад в изменение прогноза CatBoost" if ctx.method == "model" else "Шепли, прямой расчёт"
@@ -151,8 +171,7 @@ def saved_run(store, ctx):
         raise MissingEvidence("В этом расчёте нет результата для выбранной кривой.")
     stress = ctx.scenario in (summary.get("dnpv") or {})
     unit = summary["currency"]
-    profile = params.get("portfolio_id") or ("Загруженный портфель" if params.get("input") == "uploaded"
-                                              else "Синтетический портфель")
+    profile = portfolio_name(params.get("portfolio_id")) if params.get("input") == "uploaded" else "Синтетический портфель"
     label = f"{profile}, {names.get(ctx.scenario, 'плоская ставка')}, {before} → {after}"
     obj = summary
     if ctx.view == "deals" and ctx.deal_id:
@@ -232,8 +251,8 @@ def history_chart(store, ctx):
             raise MissingEvidence("На одну из отмеченных дат в графике нет оценки выбранного сценария.")
         values.append(value)
     metric = "PV" if scenario == "base" else "dNPV"
-    name = series["scenarios"].get(scenario, scenario)
-    text = (f"График истории портфеля {ctx.portfolio_id}, серия {series['id']}, сценарий {name}. "
+    name = series["scenarios"].get(scenario, "Базовый" if scenario == "base" else "Выбранный стресс")
+    text = (f"График истории. {portfolio_name(ctx.portfolio_id)}, {curve_series_name(series['id'])}, сценарий «{name}». "
             f"{metric} на {days[0]} равна {money(values[0])} {series['currency']}, "
             f"на {days[1]} равна {money(values[1])} {series['currency']}.")
     return as_evidence("График истории", text, ctx)

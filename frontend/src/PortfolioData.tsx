@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { ArrowUpRight, Plus } from 'lucide-react';
 import { dynamicsHash, runPath } from './data/case1';
 import type { RecentRuns, Run } from './data/case1';
 import { useCase1Resource } from './data/useCase1Resource';
 import { formatDate } from './domain/sensitivity';
+import { displayPortfolioName, reviewPortfolio } from './domain/portfolio';
 import { LoadError } from './PortfolioTables';
 import PortfolioUpload from './PortfolioUpload';
 import s from './App.module.css';
@@ -24,15 +25,16 @@ function RunArchive({ selected, revision }: { selected?: string; revision?: stri
     {data?.items.length === 0 && <p>Сохранённых расчётов пока нет.</p>}
     {data && data.items.length > 0 && <div className={p.tableScroll} role="region" aria-label="Расчёты портфеля" tabIndex={0}>
       <table>
-        <thead><tr><th scope="col">Источник</th><th scope="col">Первая дата</th>
-          <th scope="col">Вторая дата</th><th scope="col">Статус</th><th scope="col">Расчёт</th></tr></thead>
+        <thead><tr><th scope="col">Портфель</th><th scope="col">Даты срезов</th>
+          <th scope="col">Статус</th><th scope="col"><span className={s.srOnly}>Открыть расчёт</span></th></tr></thead>
         <tbody>{data.items.map(({ id, status, parameters }) => <tr key={id}>
-          <th scope="row">{parameters.input === 'uploaded' ? parameters.portfolio_id ?? 'Загруженные срезы' : 'Генератор'}</th>
-          <td>{formatDate(parameters.before_date)}</td>
-          <td>{formatDate(parameters.after_date)}</td>
+          <th scope="row">{parameters.input === 'uploaded' ? displayPortfolioName(parameters.portfolio_id) : 'Синтетический портфель'}</th>
+          <td><time dateTime={parameters.before_date}>{formatDate(parameters.before_date)}</time><br />
+            <time dateTime={parameters.after_date}>{formatDate(parameters.after_date)}</time></td>
           <td>{statuses[status]}</td>
-          <td><a href={dynamicsHash(id)} className={p.download} aria-current={id === selected ? 'true' : undefined}
-            aria-label={`Открыть расчёт за ${formatDate(parameters.before_date)} — ${formatDate(parameters.after_date)}`}>Открыть</a></td>
+          <td><a href={dynamicsHash(id)} className={s.actionLink} title="Открыть расчёт" aria-current={id === selected ? 'true' : undefined}
+            aria-label={`Открыть расчёт за ${formatDate(parameters.before_date)} — ${formatDate(parameters.after_date)}`}>
+            <ArrowUpRight size={16} aria-hidden="true" /></a></td>
         </tr>)}</tbody>
       </table>
     </div>}
@@ -48,7 +50,7 @@ export default function PortfolioData({ runId, portfolio, generatorHref, onOpenR
 }) {
   const { data, previous, retry } = useCase1Resource<Run>(runId ? runPath(runId) : null);
   const run = data ?? (previous?.data?.id === runId ? previous?.data : undefined);
-  const uploadPortfolio = portfolio && /^[a-z0-9_-]+$/i.test(portfolio) ? portfolio : undefined;
+  const uploadPortfolio = portfolio && portfolio !== reviewPortfolio && /^[a-z0-9_-]+$/i.test(portfolio) ? portfolio : undefined;
   const busy = run?.status === 'running';
   useEffect(() => {
     if (!busy) return;

@@ -16,7 +16,8 @@
 
 .barTable {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .barTable caption, .emptyTitle {
@@ -63,12 +64,15 @@
   display: block;
   min-width: 24px;
   height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
   background: var(--color-navigation);
 }
 
 .fill {
   display: block;
   height: 100%;
+  border-radius: inherit;
   background: currentColor;
 }
 
@@ -82,16 +86,37 @@
 
 .factor {
   display: block;
-  padding: 2px 0;
+  padding: 3px 5px;
   border: 0;
   background: none;
   color: inherit;
+  border-radius: 5px;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .factor:hover, .selected .factor {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: var(--color-accent-surface);
+}
+.waterfallLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: 14px 28px;
+  margin: 18px 0;
+}
+
+.waterfallLayout > section {
+  min-width: 0;
+}
+
+.chart {
+  height: 272px;
+  margin-top: 6px;
+}
+
+@container (max-width: 810px) {
+  .waterfallLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

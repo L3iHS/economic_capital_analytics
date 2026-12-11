@@ -1,121 +1,116 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Plot, plotConfig } from './plotTheme';
-import type { Annotation, Data, Layout } from 'plotly.js';
-import type { AnalysisResult } from '../domain/types';
-import { deriveOverview, formatSigned, formatValue } from '../domain/analysis';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { deriveOverview, formatValue } from '../domain/analysis';
+import { formatSignedRub } from '../domain/sensitivity';
+import { chartScale } from './chartScale';
+import s from './WaterfallChart.module.css';
 
-function subscribeResize(callback: () => void) {
-  window.addEventListener('resize', callback);
-  return () => window.removeEventListener('resize', callback);
-}
-function viewportWidth() { return window.innerWidth; }
+const axisNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const compactNumber = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+const shortNames: Record<string, string> = {
+  time: 'Время', settled_payments: 'Прошлые платежи', curves: 'Кривые',
+  cashflows: 'График', entries: 'Новые сделки', exits: 'Выбывшие сделки',
+  contract_rate: 'Ставка', residual: 'Остаток', accrued_interest: 'Проценты',
+  remaining_days: 'Срок', payment_period: 'Периоды', market_rate: 'Рынок', stress_shift: 'Стресс',
+};
 
-function themeValue(name: string, fallback: string) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+function labelLines(label: string, space: number) {
+  const maxLength = Math.max(6, Math.floor((space - 10) / 6.4));
+  if (label.length <= maxLength) return [label];
+  const cut = label.lastIndexOf(' ', maxLength);
+  if (cut <= 0) return [label.slice(0, maxLength - 1) + '…'];
+  const tail = label.slice(cut + 1);
+  return [label.slice(0, cut), tail.length > maxLength ? tail.slice(0, maxLength - 1) + '…' : tail];
 }
 
 export default function WaterfallChart({ result, selectedKey, onSelect }: {
-  result: AnalysisResult; selectedKey: string | null; onSelect: (key: string) => void;
+  result: Parameters<typeof deriveOverview>[0]; selectedKey: string | null; onSelect: (key: string) => void;
 }) {
-  const width = useSyncExternalStore(subscribeResize, viewportWidth, () => 1440);
-  const [error, setError] = useState(false);
-  const figure = useMemo(() => {
-    const overview = deriveOverview(result);
-    const residual = result.residual ?? 0;
-    const keys = ['start', ...result.factors.map((factor) => `factor:${factor.id}`), 'residual', 'total'];
-    const names = ['Начало', ...result.factors.map((factor) => factor.name), 'Остаток', 'Итого'];
-    const values = [0, ...result.factors.map((factor) => factor.value), residual, 0];
-    const labels = ['0', ...result.factors.map((factor) => formatSigned(factor.value)), '', formatSigned(overview.delta)];
-    const textColor = themeValue('--color-text', '#E5E1DB');
-    const secondary = themeValue('--color-secondary', '#B2ADA5');
-    const grid = themeValue('--color-rule', '#48433E');
-    const bg = themeValue('--color-background', '#2B2927');
-    const fontFamily = themeValue('--font-sans', 'Arial, sans-serif');
-    const positive = themeValue('--color-positive', '#B9B4AA');
-    const negative = themeValue('--color-negative', '#A19390');
-    const residualColor = themeValue('--color-residual', '#7D7972');
-    const totalColor = themeValue('--color-total', '#D4CFC5');
-    const customdata = keys.map((key, index) => [key, names[index]!, index === keys.length - 1
-      ? formatSigned(overview.delta) : formatSigned(values[index]!)]);
-    const data: Data[] = [{
-      type: 'waterfall', x: keys, y: values,
-      measure: ['absolute', ...result.factors.map(() => 'relative' as const), 'relative', 'total'],
-      text: overview.nearZero ? [] : labels, textposition: 'outside',
-      textfont: { color: textColor, size: width < 600 ? 12 : 15 },
-      customdata, hovertemplate: `<b>%{customdata[1]}</b><br>%{customdata[2]} ${result.metric.unit}<extra></extra>`,
-      increasing: { marker: { color: positive } },
-      decreasing: { marker: { color: negative } },
-      totals: { marker: { color: totalColor } },
-      connector: { line: { color: secondary, width: 1, dash: 'dot' } },
-      cliponaxis: false,
-    }, {
-      type: 'bar', x: ['residual'], y: [Math.abs(residual)],
-      base: [Math.min(overview.factorTotal ?? 0, (overview.factorTotal ?? 0) + residual)],
-      width: 0.64, marker: { color: residualColor },
-      text: [formatSigned(residual)], textposition: 'outside', textfont: { color: textColor, size: width < 600 ? 12 : 15 },
-      customdata: [['residual', 'Остаток', formatSigned(residual)]],
-      hovertemplate: `<b>Остаток</b><br>%{customdata[2]} ${result.metric.unit}<extra></extra>`,
-      cliponaxis: false,
-    }];
-    let cumulative = 0;
-    const extremes = [0];
-    const annotations: Partial<Annotation>[] = [];
-    for (const [index, value] of [...result.factors.map((factor) => factor.value), residual].entries()) {
-      const midpoint = cumulative + value / 2;
-      cumulative += value;
-      extremes.push(cumulative);
-      if (overview.nearZero && index < result.factors.length) annotations.push({
-        x: keys[index + 1], y: midpoint, xref: 'x', yref: 'y',
-        text: formatSigned(value), showarrow: false,
-        font: { color: bg, size: width < 1000 ? 10 : 12 },
-      });
-    }
-    if (overview.nearZero) annotations.push(...[
-      { x: 'start', y: 0, text: '0', xanchor: 'left' as const, yshift: 8 },
-      { x: 'total', y: cumulative, text: formatSigned(overview.delta), xanchor: 'right' as const, yshift: 24 },
-    ].map((label) => ({ ...label, xref: 'x' as const, yref: 'y' as const,
-      yanchor: 'bottom' as const, showarrow: false,
-      font: { color: textColor, size: width < 1000 ? 10 : 12 },
-    })));
-    const minimum = Math.min(...extremes);
-    const maximum = Math.max(...extremes);
-    const span = Math.max(maximum - minimum, 1);
-    const selectedIndex = selectedKey ? keys.indexOf(selectedKey) : -1;
-    const layout: Partial<Layout> = {
-      autosize: true, paper_bgcolor: bg, plot_bgcolor: bg,
-      font: { family: fontFamily, color: secondary, size: 13 },
-      margin: { l: 44, r: 10, t: 20, b: width < 600 ? 72 : 40 },
-      showlegend: false, hovermode: 'closest', dragmode: false,
-      waterfallgap: 0.36, barmode: 'overlay',
-      annotations,
-      hoverlabel: { bgcolor: bg, bordercolor: grid, font: { color: textColor } },
-      xaxis: { type: 'category', categoryorder: 'array', categoryarray: keys,
-        tickvals: keys, ticktext: names, tickangle: width < 600 ? -35 : 0,
-        tickfont: { size: width < 600 ? 11 : 13 }, showgrid: false, zeroline: false,
-        showline: true, linecolor: secondary, fixedrange: true, automargin: true },
-      yaxis: { range: [minimum < 0 ? minimum - span * 0.12 : 0, maximum + span * 0.28],
-        nticks: 5, showgrid: true, gridcolor: grid, griddash: 'dot', gridwidth: 1,
-        zeroline: true, zerolinecolor: secondary, zerolinewidth: 1,
-        showline: true, linecolor: secondary, fixedrange: true, automargin: true },
-      shapes: selectedIndex >= 0 ? [{ type: 'rect', xref: 'x', yref: 'paper',
-        x0: selectedIndex - 0.42, x1: selectedIndex + 0.42, y0: 0, y1: 1,
-        fillcolor: 'rgba(229,225,219,0.035)', line: { color: totalColor, width: 1 }, layer: 'below' }] : [],
-    };
-    return { data, layout };
-  }, [result, selectedKey, width]);
+  const frame = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [hovered, setHovered] = useState<string>();
+  useLayoutEffect(() => {
+    const node = frame.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
-  if (error) return <p role="alert">График недоступен. Вклады показаны в таблице.</p>;
-  return <div role="img" aria-label={`Разложение изменения ${result.metric.name}. Для выбора фактора клавиатурой используйте таблицу.`}
-    style={{ width: '100%', height: '100%' }}>
-    <Plot data={figure.data} layout={figure.layout}
-      config={plotConfig} style={{ width: '100%', height: '100%' }} onError={() => setError(true)}
-      onClick={(event: { points?: { customdata?: unknown }[] }) => {
-        const custom = event.points?.[0]?.customdata;
-        if (Array.isArray(custom) && typeof custom[0] === 'string'
-          && (custom[0].startsWith('factor:') || custom[0] === 'residual')) onSelect(custom[0]);
-      }} />
-    <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
-      Изменение: {formatValue(deriveOverview(result).delta)} {result.metric.unit}
-    </span>
+  const { delta } = deriveOverview(result);
+  const changes = result.factors.map(({ id, name, value }) => ({ id, key: `factor:${id}`, name, value }));
+  if (result.residual) changes.push({ id: 'residual', key: 'residual', name: 'Остаток', value: result.residual });
+  let balance = 0;
+  const steps = [{ id: 'start', key: 'start', name: 'Начало', value: 0, start: 0, end: 0 }];
+  for (const change of changes) {
+    const start = balance;
+    balance += change.value;
+    steps.push({ ...change, start, end: balance });
+  }
+  steps.push({ id: 'total', key: 'total', name: 'Итого', value: delta ?? balance, start: 0, end: delta ?? balance });
+
+  const scale = chartScale(steps.flatMap(({ start, end }) => [start, end]), 4);
+  const extent = Math.max(-scale.low, scale.high);
+  const unit = extent >= 1e9 ? 1e9 : extent >= 1e6 ? 1e6 : extent >= 1e3 ? 1e3 : 1;
+  const currency = result.metric.unit;
+  const unitLabel = unit === 1e9 ? `млрд ${currency}` : unit === 1e6 ? `млн ${currency}`
+    : unit === 1e3 ? `тыс. ${currency}` : currency;
+  const { width, height } = size;
+  const left = width < 460 ? 34 : 50;
+  const top = 24;
+  const right = Math.max(left, width - 8);
+  const bottom = Math.max(top, height - 42);
+  const band = (right - left) / steps.length;
+  const barWidth = Math.min(54, band * .61);
+  const y = (value: number) => top + (bottom - top) * (scale.high - value) / (scale.high - scale.low);
+  const hoverIndex = steps.findIndex((step) => step.key === hovered);
+  const hoverStep = steps[hoverIndex];
+  const hoverY = hoverStep ? Math.min(y(hoverStep.start), y(hoverStep.end)) : 0;
+  const exact = (value: number) => currency === '₽' ? formatSignedRub(value) : formatValue(value);
+
+  return <div ref={frame} className={s.chart}
+    role="img" aria-label={`Разложение изменения ${result.metric.name}. Для выбора фактора клавиатурой используйте таблицу.`}>
+    {width > 75 && height > 75 && <svg width={width} height={height} aria-hidden="true">
+      <text x={0} y={11} className={s.axisLabel}>{unitLabel}</text>
+      {scale.ticks.map((tick) => <g key={tick}>
+        <line x1={left} x2={right} y1={y(tick)} y2={y(tick)} className={tick === 0 ? s.zero : s.grid} />
+        <text x={left - 7} y={y(tick) + 4} textAnchor="end" className={s.axisLabel}>{axisNumber.format(tick / unit)}</text>
+      </g>)}
+      {steps.map(({ id, key, name, start, end, value }, index) => {
+        const x = left + band * (index + .5);
+        const barTop = Math.min(y(start), y(end));
+        const barBottom = Math.max(y(start), y(end));
+        const lines = labelLines(band < 82 ? shortNames[id] ?? name : name, band);
+        const factor = key.startsWith('factor:');
+        return <g key={key} className={s.step} data-factor={factor} data-selected={selectedKey === key}
+          data-hovered={hovered === key} onPointerEnter={(event) => {
+            if (event.pointerType !== 'touch') setHovered(key);
+          }} onPointerLeave={() => setHovered(undefined)} onClick={factor ? () => onSelect(key) : undefined}>
+          <rect className={s.highlight} x={x - band / 2 + 2} y={top - 4} rx={7}
+            width={Math.max(0, band - 4)} height={bottom - top + 8} />
+          {index < steps.length - 1 && <line className={s.connector} x1={x + barWidth / 2}
+            x2={x + band - barWidth / 2} y1={y(end)} y2={y(end)} />}
+          {value !== 0 && <rect className={s.bar} data-tone={id === 'total' || id === 'residual' ? id : value < 0 ? 'negative' : 'positive'}
+            x={x - barWidth / 2} y={barTop} width={barWidth} height={Math.max(2, barBottom - barTop)} rx={4} />}
+          {band > 45 && <text className={s.value} x={x}
+            y={value < 0 && barBottom < bottom - 17 ? barBottom + 15 : barTop - 7} textAnchor="middle">
+            {band >= 114 || Math.abs(value) < 1000 ? exact(value) : compactNumber.format(value)}
+          </text>}
+          <text className={s.category} x={x} y={bottom + 17} textAnchor="middle">
+            {lines.map((line, j) => <tspan key={j} x={x} dy={j ? 12 : 0}>{line}</tspan>)}
+          </text>
+        </g>;
+      })}
+    </svg>}
+    {hoverStep && <div className={s.tooltip} aria-hidden="true" data-below={hoverY < 62} style={{
+      '--point-x': `${left + band * (hoverIndex + .5)}px`,
+      '--point-y': `${hoverY < 62 ? hoverY + 12 : hoverY - 9}px`,
+    } as CSSProperties}>
+      <strong>{hoverStep.name}</strong>
+      <span>{exact(hoverStep.value)} {currency}</span>
+    </div>}
+    <span className={s.srOnly}>Изменение: {formatValue(delta)} {currency}</span>
   </div>;
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Layout } from 'plotly.js';
-import { Plot, plotConfig, plotTheme, useViewportWidth } from './plotTheme';
+import { modernPlotLabel, Plot, plotConfig, plotTheme, useViewportWidth } from './plotTheme';
 import { currencyAmount } from '../domain/portfolio';
 import { formatDate } from '../domain/sensitivity';
 
@@ -25,6 +25,7 @@ export default function PortfolioHistoryChart({ points, metric, currency }: {
     separators: ', ',
     font: { family: theme.font, color: theme.secondary, size: 12 },
     margin: { l: 45, r: 16, t: 15, b: 42 }, hovermode: 'closest', dragmode: false,
+    hoverlabel: modernPlotLabel(),
     xaxis: { type: 'date', tickmode: 'array', tickvals: ticks, ticktext: ticks.map(formatDate),
       automargin: true, fixedrange: true, showgrid: false },
     yaxis: { automargin: true, fixedrange: true, gridcolor: theme.grid, tickformat: ',~f',

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowRight, ArrowUp, ChevronRight, LoaderCircle, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, ChevronRight, LoaderCircle, Sparkles, X } from 'lucide-react';
 import { askAssistant, assistantQuestionLimit, sourceLink } from './data/assistant';
 import type { AssistantContext, AssistantTurn, AssistantView } from './data/assistant';
 import s from './AssistantPanel.module.css';
@@ -52,7 +52,7 @@ function SourceDocument({ url, label }: { url: string; label: string }) {
 function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavigate: (href: string) => void }) {
   if (reply.mode !== 'local' && !reply.sources.length) return null;
   return <div className={s.references}>
-    {reply.mode === 'local' && <p className={s.mode}>{reply.notice ?? 'Справка по данным дашборда'}</p>}
+    {reply.mode === 'local' && <p className={s.mode}>Справка по данным и методике</p>}
     {reply.sources.length > 0 && <ul role="list" aria-label="Источники ответа">
       {reply.sources.map(({ label, href }, index) => {
         const url = sourceLink(href);
@@ -65,8 +65,8 @@ function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavig
   </div>;
 }
 
-function Conversation({ open, context, history, onSave, onNavigate }: {
-  open: boolean; context: AssistantContext; history: AssistantTurn[]; onSave: (history: AssistantTurn[]) => void;
+function Conversation({ open, classic, context, history, onSave, onNavigate }: {
+  open: boolean; classic: boolean; context: AssistantContext; history: AssistantTurn[]; onSave: (history: AssistantTurn[]) => void;
   onNavigate: (href: string) => void;
 }) {
   const [draft, setDraft] = useState('');
@@ -128,7 +128,7 @@ function Conversation({ open, context, history, onSave, onNavigate }: {
         setDraft((current) => current || text);
         setError(reason instanceof DOMException && reason.name === 'TimeoutError'
           ? 'Ответ занимает слишком много времени. Попробуйте ещё раз.'
-          : reason instanceof Error ? reason.message : 'Не удалось получить ответ. Попробуйте ещё раз.');
+          : 'Не удалось получить ответ. Попробуйте ещё раз.');
       }
     } finally {
       active.current = null;
@@ -165,8 +165,12 @@ function Conversation({ open, context, history, onSave, onNavigate }: {
         </div>
       </div>)}
       {pending && <div className={s.turn}>
-        <div className={s.question}><span className={s.srOnly}>Вы. </span>{pending}</div>
-        <p className={s.pending}><LoaderCircle size={15} aria-hidden="true" />Готовлю ответ…</p>
+        <div className={`${s.question} ${s.newQuestion}`}><span className={s.srOnly}>Вы. </span>{pending}</div>
+        {classic ? <p className={s.pending} role="status"><LoaderCircle size={15} aria-hidden="true" />Готовлю ответ…</p>
+          : <div className={s.pending} role="status">
+          <span className={s.srOnly}>Помощник готовит ответ</span>
+          <span className={s.typingDots} aria-hidden="true"><i /><i /><i /></span>
+        </div>}
       </div>}
       {error && <p className={s.error} role="alert">{error}</p>}
     </div>
@@ -189,8 +193,8 @@ function Conversation({ open, context, history, onSave, onNavigate }: {
   </>;
 }
 
-export default function AssistantPanel({ open, onClose, context, caption, onNavigate }: {
-  open: boolean; onClose: () => void; context: AssistantContext; caption: string; onNavigate: (href: string) => void;
+export default function AssistantPanel({ open, classic = false, onClose, context, caption, onNavigate }: {
+  open: boolean; classic?: boolean; onClose: () => void; context: AssistantContext; caption: string; onNavigate: (href: string) => void;
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -255,15 +259,18 @@ export default function AssistantPanel({ open, onClose, context, caption, onNavi
     });
   }
 
-  return <dialog className={s.panel} id="dashboard-assistant" aria-labelledby="assistant-title"
+  return <dialog className={s.panel} id="dashboard-assistant" aria-labelledby="assistant-title" data-classic={classic}
     inert={!open} ref={panel} onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <header className={s.header}>
       <h2 id="assistant-title" ref={heading} tabIndex={-1}>Помощник</h2>
-      <button type="button" onClick={onClose} aria-label="Закрыть помощника" title="Закрыть помощника">
+      {classic ? <button type="button" className={s.close} onClick={onClose} aria-label="Закрыть помощника" title="Закрыть помощника">
         <X size={18} aria-hidden="true" />
-      </button>
+      </button> : <button type="button" className={s.mobileToggle} onClick={onClose}
+        aria-label="Закрыть помощника" aria-expanded="true" aria-controls="dashboard-assistant">
+        <Sparkles size={15} aria-hidden="true" />Помощник
+      </button>}
     </header>
-    {caption && <p className={s.context}>{caption}</p>}
-    <Conversation key={contextKey} open={open} context={context} history={history} onSave={save} onNavigate={onNavigate} />
+    {classic && caption && <p className={s.context}>{caption}</p>}
+    <Conversation key={contextKey} open={open} classic={classic} context={context} history={history} onSave={save} onNavigate={onNavigate} />
   </dialog>;
 }

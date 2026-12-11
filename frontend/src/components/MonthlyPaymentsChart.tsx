@@ -1,5 +1,5 @@
 import type { Data, Layout } from 'plotly.js';
-import { Plot, plotConfig, plotTheme, useViewportWidth } from './plotTheme';
+import { modernPlotLabel, Plot, plotConfig, plotTheme, useViewportWidth } from './plotTheme';
 
 export default function MonthlyPaymentsChart({ months, principal, interest, currency }: {
   months: string[]; principal: number[]; interest: number[]; currency: string;
@@ -10,10 +10,12 @@ export default function MonthlyPaymentsChart({ months, principal, interest, curr
     { type: 'bar', name: 'Тело долга', x: months, y: principal, marker: { color: theme.primarySeries } },
     { type: 'bar', name: 'Проценты', x: months, y: interest, marker: { color: theme.secondarySeries } },
   ];
-  const layout: Partial<Layout> = {
+  const hoverlabel = modernPlotLabel();
+  const layout: Partial<Layout> & { barcornerradius?: number } = {
     autosize: true, paper_bgcolor: theme.background, plot_bgcolor: theme.background,
     font: { family: theme.font, color: theme.secondary, size: 12 },
     margin: { l: 8, r: 8, t: 8, b: 32 }, barmode: 'relative', hovermode: 'x unified', dragmode: false,
+    ...(hoverlabel && { hoverlabel, barcornerradius: 4 }),
     showlegend: true, legend: { orientation: 'h' },
     xaxis: { type: 'category', fixedrange: true, automargin: true,
       tickvals: narrow ? months.filter((_, index) => index % 3 === 0) : months },

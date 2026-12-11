@@ -1,4 +1,5 @@
 import type { Change } from '../data/case1';
+import { demoPortfolio } from '../data/dnpvAnalysis';
 import { formatRub, formatSignedRub } from './sensitivity';
 
 export const rub = (value: string) => `${formatRub(Number(value))} ₽`;
@@ -7,6 +8,15 @@ export const currencyAmount = (value: string, currency: string) =>
   currency === 'RUB' ? rub(value) : `${formatRub(Number(value))} ${currency}`;
 
 export const displayCurveName = (name: string) => name.replace(/ \(Excel\)$/, '');
+
+export const reviewPortfolio = 'local-review';
+
+export function displayPortfolioName(id?: string, label?: string) {
+  if (id === reviewPortfolio) return 'Контрольный портфель';
+  if (label && label !== id) return label;
+  if (id === demoPortfolio) return 'Синтетический портфель';
+  return id || 'Загруженный портфель';
+}
 
 export function displayCurveSeries(id: string, name: string, index?: number) {
   const label = id.startsWith('reference:') ? 'Контрольные кривые' : id.startsWith('team2:') ? 'Кривые MOEX' : name;

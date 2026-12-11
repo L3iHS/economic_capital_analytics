@@ -1,5 +1,6 @@
 import SelectField from './components/SelectField';
-import { useEffect, useState } from 'react';
+import WaterfallChart from './components/WaterfallChart';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ReportAssistantContext } from './data/assistant';
 import { analysisPath, demoPortfolio, factorLabel, productLabel } from './data/dnpvAnalysis';
@@ -9,14 +10,13 @@ import type { Run } from './data/case1';
 import { scenarioForRun, workspaceHash } from './data/portfolioContext';
 import type { AnalysisSelection, PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
-import { displayCurveName, displayCurveSeries, rub, signedRub } from './domain/portfolio';
+import { displayCurveName, displayCurveSeries, displayPortfolioName, rub, signedRub } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { LoadError } from './PortfolioTables';
 import DnpvBreakdown from './DnpvBreakdown';
 import s from './App.module.css';
 import a from './DnpvAnalysis.module.css';
 import p from './SyntheticPortfolio.module.css';
-import layout from './PortfolioDynamics.module.css';
 
 type Selection = { scenario: string; before: string; after: string; method: Method };
 type Apply = (selection: AnalysisSelection, method: Method) => void;
@@ -76,6 +76,14 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
   const factor = (selection?.period === period ? selection.factor : entries[0]?.[0]) ?? '';
   const setFactor = (factor: string) => setSelection({ period, factor });
   const factors = entries.map(([key, amount]) => ({ key, name: factorLabel(key), amount }));
+  const chart = useMemo(() => ({
+    metric: { id: 'dnpv', name: 'dNPV', unit: '₽' },
+    values: { before: Number(value.dnpv_before), after: Number(value.dnpv_after) },
+    factors: Object.entries(value.contributions).filter(([, amount]) => Number(amount) !== 0)
+      .map(([key, amount]) => ({ id: key, name: factorLabel(key), value: Number(amount), description: '' })),
+    residual: Number(value.residual) + Number(value.rounding),
+    attribution: { status: 'available', reason: null } as const,
+  }), [value]);
   const interactions = value.interactions.filter(({ contribution }) => Number(contribution) !== 0)
     .map(({ factors, contribution }) => ({
       key: factors.join('/'), name: factors.map(factorLabel).join(' × '), amount: contribution,
@@ -93,11 +101,18 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
           <div><dt>Необъяснённый остаток</dt><dd>{signedRub(value.residual)}</dd></div>
         </>}
       </dl>
-      <div className={a.comparison}>
+      <div className={a.waterfallLayout}>
+        <section className={a.chartPanel} aria-labelledby="factors-waterfall">
+          <h3 id="factors-waterfall" className={s.sectionTitle}>Разложение изменения dNPV</h3>
+          <div className={a.chart}><WaterfallChart result={chart} selectedKey={`factor:${factor}`}
+            onSelect={(key) => { if (key.startsWith('factor:')) setFactor(key.slice(7)); }} /></div>
+        </section>
         <section aria-label="Факторы">
           <ContributionBars title="Вклады факторов" label="Фактор" rows={factors} selected={factor} onSelect={setFactor} />
           {Number(value.rounding) !== 0 && <p className={p.subtle}>Округление {signedRub(value.rounding)}</p>}
         </section>
+      </div>
+      <div className={a.comparison}>
         <section aria-label="Взаимодействия">
           {interactions.length > 0 ? <>
             <ContributionBars title="Взаимодействия факторов" label="Комбинация" rows={interactions} />
@@ -213,27 +228,27 @@ function AnalysisControls({ portfolio, series, model, initial, sources, onApply,
     onApply({ portfolio, series: series.id, scenario, before, after }, method);
   }
   return <>
-    <section className={`${p.panel} ${layout.dotted}`} aria-labelledby="factor-filters">
+    <section className={p.panel} aria-labelledby="factor-filters">
       <h2 className={s.sectionTitle} id="factor-filters">Параметры анализа</h2>
       <form className={`${p.fieldsRow} ${p.search}`} onSubmit={(event) => { event.preventDefault(); if (valid) apply(draft); }}>
         {sources}
-        <label>Метод<SelectField value={draft.method} onValueChange={(value) =>
+        <label>Метод расчёта<SelectField value={draft.method} onValueChange={(value) =>
           setDraft({ ...draft, method: value as Method })}>
-          <option value="direct">Калькулятор + значения Шепли</option>
+          <option value="direct">Значения Шепли</option>
           {model && <option value="model">CatBoost + TreeSHAP</option>}
         </SelectField></label>
-        <label>Стресс<SelectField aria-label="Стресс" value={draft.scenario} onValueChange={(value) => setDraft({ ...draft, scenario: value })}>
+        <label>Стресс-сценарий<SelectField aria-label="Стресс-сценарий" value={draft.scenario} onValueChange={(value) => setDraft({ ...draft, scenario: value })}>
           <option value="" disabled>Выберите стресс</option>
           {scenarios.map(([key, label]) => <option key={key} value={key}>{displayCurveName(label)}</option>)}
         </SelectField></label>
         <label>Первая дата<SelectField aria-label="Первая дата" value={draft.before}
           onValueChange={(value) => setDraft({ ...draft, before: value })}>
-          {!series.dates.includes(draft.before) && <option value={draft.before}>{formatDate(draft.before)} · нет оценки</option>}
+          {!series.dates.includes(draft.before) && <option value={draft.before}>{draft.before ? `${formatDate(draft.before)} · нет оценки` : 'Выберите дату'}</option>}
           {series.dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
         </SelectField></label>
         <label>Вторая дата<SelectField aria-label="Вторая дата" value={draft.after}
           onValueChange={(value) => setDraft({ ...draft, after: value })}>
-          {!series.dates.includes(draft.after) && <option value={draft.after}>{formatDate(draft.after)} · нет оценки</option>}
+          {!series.dates.includes(draft.after) && <option value={draft.after}>{draft.after ? `${formatDate(draft.after)} · нет оценки` : 'Выберите дату'}</option>}
           {series.dates.map((date) => <option key={date} value={date}>{formatDate(date)}</option>)}
         </SelectField></label>
         <button className={p.submit} disabled={!valid}>Рассчитать</button>
@@ -308,7 +323,7 @@ export default function DnpvAnalysis({ context, method, onApply, onPortfolio, re
   const portfolios = (source.data ?? source.previous?.data)?.portfolios ?? [];
   const portfolioControl = portfolios.length > 0 && <label>Портфель
     <SelectField aria-label="Портфель" value={portfolio} onValueChange={onPortfolio}>
-      {portfolios.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      {portfolios.map(({ id, label }) => <option key={id} value={id}>{displayPortfolioName(id, label)}</option>)}
     </SelectField>
   </label>;
   return <div className={p.layout}>

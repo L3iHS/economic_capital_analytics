@@ -61,7 +61,7 @@ export function formatSigned(value: number | null): string {
   return '0';
 }
 
-export function deriveOverview(result: AnalysisResult): Overview {
+export function deriveOverview(result: Pick<AnalysisResult, 'values' | 'metric' | 'factors' | 'residual' | 'attribution'>): Overview {
   const { before, after } = result.values;
   const measured = finite(before) && finite(after);
   const delta = measured ? after - before : null;

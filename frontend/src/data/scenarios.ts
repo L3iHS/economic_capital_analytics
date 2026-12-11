@@ -17,7 +17,7 @@ function factors(values: Contributions): FactorContribution[] {
 }
 
 function withChecks(result: Omit<AnalysisResult, 'checks'>): AnalysisResult {
-  const overview = deriveOverview({ ...result, checks: [] });
+  const overview = deriveOverview(result);
   const available = result.attribution.status === 'available';
   const checks: ResultCheck[] = [
     {

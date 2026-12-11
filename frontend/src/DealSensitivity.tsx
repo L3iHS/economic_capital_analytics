@@ -138,10 +138,10 @@ export default function DealSensitivityPage({ reportAssistantContext, sourceFocu
     const request = source === 'excel' ? loadReferenceSensitivity() : loadMarketSensitivity(controller.signal);
     request.then((response) => {
       if (!controller.signal.aborted) setResource(response);
-    }).catch((error: unknown) => {
+    }).catch(() => {
       if (!controller.signal.aborted) setResource({
         status: 'error',
-        message: source === 'moex' && error instanceof Error ? error.message : 'Не удалось загрузить расчёт.',
+        message: source === 'moex' ? 'Не удалось загрузить кривые MOEX для расчёта.' : 'Не удалось загрузить расчёт.',
       });
     });
     return () => controller.abort();
@@ -158,6 +158,8 @@ export default function DealSensitivityPage({ reportAssistantContext, sourceFocu
     if (!allowed) return;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(sourceFocus);
+      const details = target?.closest('details');
+      if (details) details.open = true;
       target?.scrollIntoView({ block: 'center' });
       target?.focus({ preventScroll: true });
     });
@@ -234,7 +236,7 @@ function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onS
     <div className={s.workspace}>
       <section className={s.chartPanel} aria-labelledby="scenario-chart-title">
         <div className={s.panelHeader}>
-          <h2 className={s.panelTitle} id="scenario-chart-title">Изменение PV: один фактор за расчёт</h2>
+          <h2 className={s.panelTitle} id="scenario-chart-title">Изменение PV по сценариям</h2>
           <span className={s.panelUnit}>₽ · {curve.name}</span>
         </div>
         <ul className={s.chartLegend} aria-label="Обозначения">
@@ -276,72 +278,73 @@ function DealSensitivityResult({ result, curveId, onCurveSelect, scenarioId, onS
       dayCount={selected ? selected.day_count : result.deal.day_count}
       discounts={result.payment_discounting?.[curveId]} />
 
-    <div className={`${s.sectionHeader} ${d.sectionGap}`}>
-      <h2 className={s.sectionTitle}>Разные дисконт-факторы</h2>
-      <p className={d.sectionLead}>График платежей сделки тот же; меняется только вес каждого будущего платежа.</p>
-    </div>
-    <div className={s.workspace}>
-      <section className={s.chartPanel} aria-labelledby="curve-chart-title">
-        <div className={s.panelHeader}>
-          <h2 className={`${s.panelTitle} ${d.sourceTarget}`} id="curve-chart-title" tabIndex={-1}>Ставки дисконтирования по срокам</h2>
-          <span className={s.panelUnit}>% годовых по сроку платежа</span>
-        </div>
-        <div className={`${s.chartFrame} ${d.curveChart}`}>
-          <ChartBoundary><CurveChart curves={result.curves} selectedId={curveId} dealRate={result.deal.rate} /></ChartBoundary>
-        </div>
-      </section>
-      <section className={s.tablePanel} aria-labelledby="curve-table-title">
-        <div className={s.panelHeader}><h2 className={s.panelTitle} id="curve-table-title">PV сделки</h2></div>
-        <p className={s.tableHint}>Выберите кривую, чтобы увидеть сценарии на ней.</p>
-        <table className={s.factorTable}>
-          <caption className={s.srOnly}>PV сделки на разных кривых</caption>
-          <thead><tr><th scope="col">Кривая</th><th scope="col">PV, ₽</th><th scope="col">к базовой</th></tr></thead>
-          <tbody>{result.curves.map((item) => {
-            const delta = result.deal.pv[item.id]! - result.deal.pv[baseCurve.id]!;
-            return <tr key={item.id} className={curveId === item.id ? s.rowSelected : undefined} data-kind={kindOf(delta)}>
-              <td><button className={s.factorButton} aria-pressed={curveId === item.id} onClick={() => onCurveSelect(item.id)}>
-                <span className={s.factorMarker} aria-hidden="true" />{item.name}
-              </button></td>
-              <td>{formatRub(result.deal.pv[item.id]!)}</td>
-              <td>{item.id === baseCurve.id ? '—' : formatSignedWhole(delta)}</td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </section>
-    </div>
-    {change ? <section className={d.detail} aria-label="Разложение смены кривой по срокам">
-      <div className={d.detailHeader}>
-        <div>
-          <span className={s.detailLabel}>Смена дисконт-факторов</span>
-          <h3 className={d.detailTitle}>{baseCurve.name} → {curve.name}: {formatSignedRub(change.delta)} ₽</h3>
-        </div>
+    <details className={d.paymentDrawer}>
+      <summary className={d.paymentSummary}>Кривая дисконтирования
+        <span className={d.paymentContext}>{curve.name}</span>
+      </summary>
+      <div className={s.workspace}>
+        <section className={s.chartPanel} aria-labelledby="curve-chart-title">
+          <div className={s.panelHeader}>
+            <h2 className={`${s.panelTitle} ${d.sourceTarget}`} id="curve-chart-title" tabIndex={-1}>Ставки дисконтирования по срокам</h2>
+            <span className={s.panelUnit}>% годовых по сроку платежа</span>
+          </div>
+          <div className={`${s.chartFrame} ${d.curveChart}`}>
+            <ChartBoundary><CurveChart curves={result.curves} selectedId={curveId} dealRate={result.deal.rate} /></ChartBoundary>
+          </div>
+        </section>
+        <section className={s.tablePanel} aria-labelledby="curve-table-title">
+          <div className={s.panelHeader}><h2 className={s.panelTitle} id="curve-table-title">PV сделки</h2></div>
+          <p className={s.tableHint}>Выберите кривую, чтобы увидеть сценарии на ней.</p>
+          <table className={s.factorTable}>
+            <caption className={s.srOnly}>PV сделки на разных кривых</caption>
+            <thead><tr><th scope="col">Кривая</th><th scope="col">PV, ₽</th><th scope="col">к базовой</th></tr></thead>
+            <tbody>{result.curves.map((item) => {
+              const delta = result.deal.pv[item.id]! - result.deal.pv[baseCurve.id]!;
+              return <tr key={item.id} className={curveId === item.id ? s.rowSelected : undefined} data-kind={kindOf(delta)}>
+                <td><button className={s.factorButton} aria-pressed={curveId === item.id} onClick={() => onCurveSelect(item.id)}>
+                  <span className={s.factorMarker} aria-hidden="true" />{item.name}
+                </button></td>
+                <td>{formatRub(result.deal.pv[item.id]!)}</td>
+                <td>{item.id === baseCurve.id ? '—' : formatSignedWhole(delta)}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </section>
       </div>
-      <div className={d.curveDetail}>
-        <div className={d.explanation}>{change.explanation.map((line) => <p key={line}>{line}</p>)}</div>
-        <div className={d.groupChart}>
-          <ChartBoundary>
-            <DeltaBarChart label="Изменение PV по срокам платежей. Сумма столбцов равна общему изменению."
-              items={change.groups.map((group) => ({ key: group.id, label: group.name, value: group.value }))} selectedKey={null} />
-          </ChartBoundary>
+      {change ? <section className={d.detail} aria-label="Разложение смены кривой по срокам">
+        <div className={d.detailHeader}>
+          <div>
+            <span className={s.detailLabel}>Смена дисконт-факторов</span>
+            <h3 className={d.detailTitle}>{baseCurve.name} → {curve.name}: {formatSignedRub(change.delta)} ₽</h3>
+          </div>
         </div>
-      </div>
-    </section> : <p className={`${s.notice} ${d.sectionGap}`}>
-      Выбрана базовая кривая. Выберите другую, чтобы увидеть, на каких сроках меняется оценка.
-    </p>}
+        <div className={d.curveDetail}>
+          <div className={d.explanation}>{change.explanation.map((line) => <p key={line}>{line}</p>)}</div>
+          <div className={d.groupChart}>
+            <ChartBoundary>
+              <DeltaBarChart label="Изменение PV по срокам платежей. Сумма столбцов равна общему изменению."
+                items={change.groups.map((group) => ({ key: group.id, label: group.name, value: group.value }))} selectedKey={null} />
+            </ChartBoundary>
+          </div>
+        </div>
+      </section> : <p className={`${s.notice} ${d.sectionGap}`}>
+        Выбрана базовая кривая. Выберите другую, чтобы увидеть, на каких сроках меняется оценка.
+      </p>}
+    </details>
 
-    <div className={`${s.sectionHeader} ${d.sectionGap}`}><h2 className={s.sectionTitle}>Проверки и допущения</h2></div>
-    <div className={s.checksGrid}>
-      {result.checks.map((check) => <div className={s.checkItem} key={check.id}>
-        <span className={s.checkStatus}>{check.status === 'passed' ? 'Пройдено' : 'Внимание'}</span>
-        <div><h3 className={s.detailTitle}>{check.label}</h3><p className={s.checkMeta}>{check.detail}</p></div>
-      </div>)}
-    </div>
-    <ul className={d.assumptions}>{result.assumptions.map((line) => <li key={line}>{line}</li>)}</ul>
-    <footer className={s.footer}>
-      <span className={s.sourceTag}>Входы сделки · {result.source.file}</span>
-      {result.market
-        ? <span>Калибровка стрессов · {result.market.scenario_version}</span>
-        : result.source.sheet && <span>Лист «{result.source.sheet}»</span>}
-    </footer>
+    <details className={d.paymentDrawer}>
+      <summary className={d.paymentSummary}>Проверки и допущения</summary>
+      <div className={s.checksGrid}>
+        {result.checks.map((check) => <div className={s.checkItem} key={check.id}>
+          <span className={s.checkStatus}>{check.status === 'passed' ? 'Пройдено' : 'Внимание'}</span>
+          <div><h3 className={s.detailTitle}>{check.label}</h3><p className={s.checkMeta}>{check.detail}</p></div>
+        </div>)}
+      </div>
+      <ul className={d.assumptions}>{result.assumptions.map((line) => <li key={line}>{line}</li>)}</ul>
+      <footer className={s.footer}>
+        <span className={s.sourceTag}>Входы сделки · {result.source.file}</span>
+        {result.source.sheet && <span>Лист «{result.source.sheet}»</span>}
+      </footer>
+    </details>
   </>;
 }

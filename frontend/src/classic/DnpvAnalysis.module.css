@@ -1,0 +1,97 @@
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 22px 28px;
+}
+
+.comparison > section {
+  min-width: 0;
+}
+
+@media (max-width: 1023px) {
+  .comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.barTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.barTable caption, .emptyTitle {
+  margin: 0 0 8px;
+  text-align: left;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.barTable th, .barTable td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.barTable th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.barTable thead {
+  color: var(--color-secondary);
+  font-size: 0.8rem;
+}
+
+.barTable tbody th {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.magnitude {
+  width: 26%;
+  text-align: left;
+}
+
+.barTable .amount {
+  width: 1%;
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  display: block;
+  min-width: 24px;
+  height: 8px;
+  background: var(--color-navigation);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: currentColor;
+}
+
+.positive {
+  color: var(--color-positive);
+}
+
+.negative {
+  color: var(--color-negative);
+}
+
+.factor {
+  display: block;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.factor:hover, .selected .factor {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

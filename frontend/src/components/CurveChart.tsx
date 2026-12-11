@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Data, Layout } from 'plotly.js';
 import type { DiscountCurve } from '../domain/sensitivity';
-import { Plot, plotConfig, plotTheme, useViewportWidth } from './plotTheme';
+import { modernPlotLabel, Plot, plotConfig, plotTheme, useViewportWidth } from './plotTheme';
 
 /** Annual rates implied by each set of discount factors, by bucket tenor. */
 export default function CurveChart({ curves, selectedId, dealRate }: {
@@ -57,7 +57,7 @@ export default function CurveChart({ curves, selectedId, dealRate }: {
       font: { family: theme.font, color: theme.secondary, size: 12 },
       margin: { l: 44, r: 10, t: 8, b: 20 }, hovermode: 'closest', dragmode: false,
       showlegend: true, legend: { orientation: 'h', x: 0, y: -0.12, yanchor: 'top', font: { size: width < 600 ? 10 : 11 } },
-      hoverlabel: { bgcolor: theme.background, bordercolor: theme.grid, font: { color: theme.text } },
+      hoverlabel: modernPlotLabel() ?? { bgcolor: theme.background, bordercolor: theme.grid, font: { color: theme.text } },
       xaxis: { ticksuffix: ' г.', showgrid: false, zeroline: false, showline: true,
         linecolor: theme.secondary, fixedrange: true },
       yaxis: { ticksuffix: '%', showgrid: true, gridcolor: theme.grid, griddash: 'dot', zeroline: false,

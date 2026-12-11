@@ -1,0 +1,58 @@
+html[data-dashboard-design='classic'] {
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+
+  --color-background: #101215;
+  --color-navigation: #16191d;
+  --color-surface: #16191d;
+  --color-elevated: #1c2026;
+  --color-hover: #252a31;
+  --color-text: #e8eaed;
+  --color-secondary: #a9b0b9;
+  --color-rule: #262b31;
+  --color-control: #363c44;
+  --color-focus: #7f8792;
+  --color-accent: #7f95aa;
+  --color-primary-action: #a6b8ca;
+  --color-accent-surface: #7f95aa1f;
+  --color-series-alt: #bba27c;
+  --color-positive: #8db39b;
+  --color-negative: #d58f7b;
+  --color-residual: #858d97;
+  --color-total: var(--color-text);
+  --dashboard-gap: 14px;
+  --dashboard-header-height: 50px;
+  --control-height: 38px;
+  --control-radius: 6px;
+  --panel-radius: 10px;
+  --transition-quick: 150ms cubic-bezier(.2, .7, .2, 1);
+  --header-dots: radial-gradient(#e8eaed06 1px, transparent 1px) 6px 6px / 12px 12px;
+
+  --plot-background: var(--color-background);
+  --plot-paper-background: var(--color-background);
+  --plot-text: var(--color-text);
+  --plot-secondary-text: var(--color-secondary);
+  --plot-grid: var(--color-rule);
+  --plot-axis: var(--color-secondary);
+  --plot-positive: var(--color-positive);
+  --plot-negative: var(--color-negative);
+  --plot-residual: var(--color-residual);
+  --plot-total: var(--color-total);
+  --plot-connector: var(--color-residual);
+
+  --font-sans: "Manrope Variable", system-ui, "Segoe UI", Arial, sans-serif;
+  scroll-padding-top: 68px;
+}
+
+@media (max-width: 1060px) {
+  html[data-dashboard-design='classic'] {
+    scroll-padding-top: 112px;
+  }
+}
+
+@media (max-width: 480px) {
+  html[data-dashboard-design='classic'] {
+    scroll-padding-top: 12px;
+  }
+}

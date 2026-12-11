@@ -10,6 +10,7 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--panel-radius);
   background: var(--color-surface);
+  box-shadow: inset 0 1px rgb(158 188 233 / 6%);
 }
 
 .fields {
@@ -249,6 +250,7 @@ details[open] > .sectionToggle {
 
 .tableScroll {
   overflow: auto;
+  scrollbar-width: none;
   max-height: 28rem;
   margin: 9px 0;
 }
@@ -275,6 +277,7 @@ details[open] > .sectionToggle {
 }
 
 .tableScroll thead th {
+  background: var(--color-navigation);
   color: var(--color-secondary);
   font-weight: 600;
 }

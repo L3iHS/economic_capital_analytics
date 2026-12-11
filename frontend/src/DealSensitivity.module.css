@@ -59,6 +59,7 @@ dl.dealKpis {
 .paymentViewport {
   max-height: min(52dvh, 440px);
   overflow: auto;
+  scrollbar-width: none;
 }
 
 .paymentTable {
@@ -168,6 +169,7 @@ dl.dealKpis {
 }
 
 .detailTableViewport {
+  scrollbar-width: none;
   min-width: 0;
   overflow: auto;
 }

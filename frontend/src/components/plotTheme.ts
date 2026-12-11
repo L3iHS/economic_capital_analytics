@@ -30,4 +30,13 @@ export function plotTheme() {
   };
 }
 
+export function modernPlotLabel() {
+  if (document.documentElement.dataset.dashboardDesign === 'classic') return undefined;
+  return {
+    bgcolor: themeValue('--color-elevated', '#19263a'),
+    bordercolor: themeValue('--color-rule', '#27364c'),
+    font: { family: themeValue('--font-sans', 'system-ui, sans-serif'), color: themeValue('--color-text', '#edf2fa'), size: 12 },
+  };
+}
+
 export const plotConfig = { displayModeBar: false, displaylogo: false, scrollZoom: false, locale: 'ru' } as const;

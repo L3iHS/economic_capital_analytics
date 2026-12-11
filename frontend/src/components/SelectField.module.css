@@ -23,7 +23,7 @@
   opacity: .6;
 }
 
-:root[data-pointer-input] .trigger:focus-visible {
+:global(:root[data-pointer-input]) .trigger:focus-visible {
   outline: none;
 }
 

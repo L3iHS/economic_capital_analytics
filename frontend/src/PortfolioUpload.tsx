@@ -6,6 +6,7 @@ import { requestCase1 } from './data/case1';
 import { case1Error } from './data/useCase1Resource';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import layout from './PortfolioDynamics.module.css';
 
 const maxBytes = 4 * 1024 * 1024;
 
@@ -20,6 +21,16 @@ function SnapshotFile({ name, label }: { name: string; label: string }) {
       <span title={filename || undefined} aria-hidden="true">{filename || 'Выбрать CSV'}</span>
     </span>
   </label>;
+}
+
+function SnapshotInput({ tag, period, label }: {
+  tag: 'A' | 'B'; period: 'before' | 'after'; label: string;
+}) {
+  return <div className={layout.uploadSnapshot} role="group" aria-label={label}>
+    <h3><span>{tag}</span>{label}</h3>
+    <label>Отчётная дата<input type="date" name={`${period}_date`} max="9969-12-31" required /></label>
+    <SnapshotFile name={`${period}_csv`} label={`CSV среза ${tag}`} />
+  </div>;
 }
 
 export default function PortfolioUpload({ portfolio, busy, onStart }: {
@@ -81,13 +92,9 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
             </SelectField>
           </label>
         </div>
-        <div className={p.fieldsRow}>
-          <label>Первая дата<input type="date" name="before_date" max="9969-12-31" required /></label>
-          <SnapshotFile name="before_csv" label="CSV первого среза" />
-        </div>
-        <div className={p.fieldsRow}>
-          <label>Вторая дата<input type="date" name="after_date" max="9969-12-31" required /></label>
-          <SnapshotFile name="after_csv" label="CSV второго среза" />
+        <div className={`${p.fieldsRow} ${layout.uploadSnapshots}`}>
+          <SnapshotInput tag="A" period="before" label="Первый срез" />
+          <SnapshotInput tag="B" period="after" label="Второй срез" />
         </div>
         <div><button className={p.submit}>Загрузить и рассчитать</button></div>
       </fieldset>
