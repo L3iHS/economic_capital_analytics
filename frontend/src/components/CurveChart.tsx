@@ -1,3 +1,4 @@
+import { tenorLabel } from '../domain/tenor';
 import { useMemo, useState } from 'react';
 import type { Data, Layout } from 'plotly.js';
 import type { DiscountCurve } from '../domain/sensitivity';
@@ -41,7 +42,7 @@ export default function CurveChart({ curves, selectedId, dealRate }: {
       return {
         type: 'scatter', mode: 'lines+markers', name: curve.name,
         x: curve.points.map((point) => point.tenor), y: curve.points.map((point) => point.zero_rate * 100),
-        customdata: curve.points.map((point) => [point.bucket, point.factor.toFixed(4)]),
+        customdata: curve.points.map((point) => [tenorLabel(point.bucket), point.factor.toFixed(4)]),
         hovertemplate: `<b>${curve.name}</b><br>%{customdata[0]}: %{y:.2f}%<br>DF %{customdata[1]}<extra></extra>`,
         line: { color: style.color, dash: style.dash, width: selected ? 3 : 1.4 },
         marker: { size: selected ? 6 : 3, color: style.color },

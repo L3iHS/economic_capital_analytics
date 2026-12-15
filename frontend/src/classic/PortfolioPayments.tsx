@@ -1,9 +1,8 @@
+import TermPayments from '../components/TermPayments';
 import SelectField from './components/SelectField';
-import { useState } from 'react';
 import MonthlyPaymentsChart from '../components/MonthlyPaymentsChart';
-import { runPath } from '../data/case1';
-import type { PaymentPeriod, PaymentTotals, PortfolioPaymentOverview, Run } from '../data/case1';
-import { useCase1Resource } from '../data/useCase1Resource';
+import type { PaymentPeriod, PaymentTotals, Run } from '../data/case1';
+import type { usePortfolioPayments } from '../data/usePortfolioPayments';
 import { currencyAmount } from '../domain/portfolio';
 import { formatDate } from '../domain/sensitivity';
 import { LoadError, ReportDateSelect } from './PortfolioTables';
@@ -21,14 +20,11 @@ function TotalsRow({ label, totals, currency }: { label: string; totals: Payment
   </tr>;
 }
 
-export default function PortfolioPayments({ run, period, onPeriod }: {
+export default function PortfolioPayments({ run, period, onPeriod, payments }: {
   run: Run; period: PaymentPeriod; onPeriod: (period: PaymentPeriod) => void;
+  payments: ReturnType<typeof usePortfolioPayments>;
 }) {
-  const [selectedCurrency, setCurrency] = useState<string>();
-  const { data, error, retry } = useCase1Resource<PortfolioPaymentOverview>(
-    `${runPath(run.id)}/payment-overview?period=${period}`,
-  );
-  const overview = data?.currencies.find((item) => item.currency === selectedCurrency) ?? data?.currencies[0];
+  const { data, error, retry, overview, setCurrency } = payments;
   const months = overview?.months.map(({ month }) => monthFormat.format(new Date(`${month}-01T00:00:00Z`)));
   const hasPayments = overview && (overview.later.payment_count > 0 || overview.months.some((month) => month.payment_count));
 
@@ -45,6 +41,10 @@ export default function PortfolioPayments({ run, period, onPeriod }: {
     {error && <LoadError error={error} retry={retry} />}
     {!data && !error && <p role="status">Загрузка сводки платежей…</p>}
     {data && overview && months && (hasPayments ? <>
+      {!!overview.terms?.length && <details>
+        <summary>Платежи по срокам кривой</summary>
+        <TermPayments overview={overview} />
+      </details>}
       <p className={p.subtle}>Платежи после {formatDate(data.report_date)} по месяцам. «Далее» включает все последующие платежи.</p>
       {overview.months.some((month) => month.payment_count) && <div className={p.monthlyChart}>
         <MonthlyPaymentsChart months={months} currency={overview.currency}

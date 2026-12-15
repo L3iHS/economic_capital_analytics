@@ -7,10 +7,15 @@ import { case1Error } from './data/useCase1Resource';
 import PortfolioSettings from './PortfolioSettings';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import CurvePreview from './components/CurvePreview';
 
+const standard = { s, p, PortfolioSettings, SelectField };
 const defaults = { count: '12', before_date: '2022-08-31', after_date: '2022-09-30', seed: '42', percent: '10' };
 
-export default function SyntheticPortfolio({ onOpenRun }: { onOpenRun: (id: string) => void }) {
+export default function SyntheticPortfolio({ onOpenRun, appearance = standard }: {
+  onOpenRun: (id: string) => void; appearance?: typeof standard;
+}) {
+  const { s, p, PortfolioSettings, SelectField } = appearance;
   const [form, setForm] = useState(defaults);
   const [portfolio, setPortfolio] = useState<PortfolioOptions>(creditPortfolio);
   const [settingsKey, setSettingsKey] = useState(0);
@@ -106,6 +111,7 @@ export default function SyntheticPortfolio({ onOpenRun }: { onOpenRun: (id: stri
             <input type="number" step="any" min="-99.999999" required value={form.percent}
               onChange={(event) => change('percent', event.target.value)} /></label>}
         </div>
+        {valuation === 'team2' && <CurvePreview before={form.before_date} after={form.after_date} />}
         <details><summary>Воспроизводимость</summary>
           <div className={p.fieldsRow}><label>Начальное число (seed)<input type="number" step="1" min="-9007199254740991"
             max="9007199254740991" required value={form.seed} onChange={(event) => change('seed', event.target.value)} />

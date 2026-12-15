@@ -36,9 +36,11 @@ npm run check
 
 ## Анализ сделки
 
-Вкладка «Сделка: факторы» (`#deal`) по умолчанию показывает расчёт по Excel из `src/data/deal-sensitivity.json`. Файл создаёт `python -m economic_capital.valuation sensitivity`. Типы описаны в `src/domain/sensitivity.ts`. Подробнее в [инструкции к расчёту](../docs/development/valuation.md).
+Вкладка «Анализ сделки» (`#deal`) по умолчанию показывает расчёт по Excel из `src/data/deal-sensitivity.json`. Файл создаёт `python -m economic_capital.valuation sensitivity`. Типы описаны в `src/domain/sensitivity.ts`. Подробнее в [инструкции к расчёту](../docs/development/valuation.md).
 
 ## Кривые MOEX
+
+В «Данных» и генераторе откройте «Кривые MOEX» для проверки дат до расчёта. [Контракт и настройка подключения](../docs/development/market-curves.md) описывают работу с IRRBB Monitor и разбивку платежей по срокам.
 
 Для запуска всей связки одной командой см. [Docker Compose](../README.md#docker-compose).
 Для разработки можно запустить сервисы отдельно.
@@ -51,7 +53,7 @@ npm run check
    python -m uvicorn economic_capital.dashboard_api:create_app --factory --host 127.0.0.1 --port 8001
    ```
 
-3. Запустите Vite и на вкладке «Сделка: факторы» выберите источник «MOEX · команда 2». Сервер запрашивает последний снимок за дату оценки сделки. Холодная загрузка может занять несколько минут.
+3. Запустите Vite и на вкладке «Анализ сделки» выберите источник «MOEX · команда 2». Сервер запрашивает последний снимок за дату оценки сделки. Холодная загрузка может занять несколько минут.
 
 По умолчанию для MOEX используется контрольная сделка из `tests/fixtures/reference_ann.json` с датой оценки 31.08.2022. Если источник не вернёт снимок за эту дату, интерфейс сообщит об этом. Для своей рублёвой сделки задайте `ECON_CAP_DEAL_REFERENCE` с путём к JSON с полями `record` и `options` в том же формате. Дата котировки привязана к `record.report_dttm`.
 

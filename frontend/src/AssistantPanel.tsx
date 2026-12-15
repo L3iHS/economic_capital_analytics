@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { ArrowRight, ArrowUp, ChevronRight, LoaderCircle, Sparkles, X } from 'lucide-react';
 import { askAssistant, assistantQuestionLimit, sourceLink } from './data/assistant';
-import type { AssistantContext, AssistantTurn, AssistantView } from './data/assistant';
+import type { AssistantContext, AssistantReply, AssistantTurn, AssistantView } from './data/assistant';
 import { readThreads, saveReply, threadKey, writeThreads } from './data/assistantHistory';
 import s from './AssistantPanel.module.css';
 
@@ -13,6 +13,12 @@ const questions: Record<AssistantView, readonly string[]> = {
   data: ['Какие файлы нужны для сравнения?', 'Откуда берутся кривые дисконтирования?'],
   deal: ['Какой сценарий сильнее всего меняет PV?', 'Что означает разложение изменения PV?'],
   generator: ['Что меняют параметры генератора?', 'Как воспроизвести тестовый портфель?'],
+};
+
+const replyLabels: Record<AssistantReply['mode'], string> = {
+  calculation: 'По данным расчёта',
+  model: 'Ответ ИИ',
+  local: 'Справка',
 };
 
 function SourceDocument({ url, label }: { url: string; label: string }) {
@@ -53,11 +59,10 @@ function SourceDocument({ url, label }: { url: string; label: string }) {
 function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavigate: (href: string) => void }) {
   if (!reply.sources.length) return null;
   return <div className={s.references}>
-    {reply.mode === 'local' && <p className={s.mode}>Справка по данным и методике</p>}
     <ul role="list" aria-label="Источники ответа">
-      {reply.sources.map(({ label, href }, index) => {
+      {reply.sources.map(({ label, href }) => {
         const url = sourceLink(href);
-        return <li key={index}>{url?.startsWith('/api/') ? <SourceDocument url={url} label={label} />
+        return <li key={`${href}:${label}`}>{url?.startsWith('/api/') ? <SourceDocument url={url} label={label} />
           : url ? <a href={url} onClick={(event) => {
             if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) onNavigate(url);
           }}>{label}</a> : label}</li>;
@@ -139,8 +144,9 @@ function Conversation({ open, classic, view, history, pending, onAsk, onNavigate
           onAnimationEnd={newReply === reply ? (event) => {
             if (!event.nativeEvent.pseudoElement) setNewReply(null);
           } : undefined}>
-          <span className={s.sender}>Помощник</span>
+          <span className={s.sender}>Помощник <span className={s.mode}>{replyLabels[reply.mode]}</span></span>
           <p>{reply.answer}</p>
+          {reply.notice && <p className={s.notice}>{reply.notice}</p>}
           <Sources reply={reply} onNavigate={onNavigate} />
         </div>
       </div>)}

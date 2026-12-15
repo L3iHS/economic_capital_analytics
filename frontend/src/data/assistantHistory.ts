@@ -1,3 +1,4 @@
+import { assistantQuestionLimit } from './assistant';
 import type { AssistantContext, AssistantTurn } from './assistant';
 
 const storageKey = 'ecap-assistant-v1';
@@ -18,8 +19,10 @@ export function saveReply(previous: Map<string, AssistantTurn[]>, key: string, t
 }
 
 function validTurn(turn: AssistantTurn) {
-  return typeof turn?.question === 'string' && typeof turn.reply?.answer === 'string'
-    && (turn.reply.mode === 'local' || turn.reply.mode === 'model')
+  return typeof turn?.question === 'string' && !!turn.question.trim() && turn.question.length <= assistantQuestionLimit
+    && typeof turn.reply?.answer === 'string' && !!turn.reply.answer.trim()
+    && (turn.reply.mode === 'local' || turn.reply.mode === 'model' || turn.reply.mode === 'calculation')
+    && (turn.reply.notice === undefined || typeof turn.reply.notice === 'string')
     && Array.isArray(turn.reply.sources) && turn.reply.sources.every(source =>
       typeof source?.label === 'string' && (source.href === undefined || typeof source.href === 'string'));
 }

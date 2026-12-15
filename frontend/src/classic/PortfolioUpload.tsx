@@ -1,13 +1,10 @@
 import SelectField from './components/SelectField';
 import { useState } from 'react';
-import type { FormEvent } from 'react';
 import { FileUp } from 'lucide-react';
-import { requestCase1 } from '../data/case1';
-import { case1Error } from '../data/useCase1Resource';
+import { usePortfolioUpload } from '../data/usePortfolioUpload';
+import CurvePreview from '../components/CurvePreview';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
-
-const maxBytes = 4 * 1024 * 1024;
 
 function SnapshotFile({ name, label }: { name: string; label: string }) {
   const [filename, setFilename] = useState('');
@@ -25,44 +22,7 @@ function SnapshotFile({ name, label }: { name: string; label: string }) {
 export default function PortfolioUpload({ portfolio, busy, onStart }: {
   portfolio?: string; busy: boolean; onStart: (id: string, portfolio: string) => void;
 }) {
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [valuation, setValuation] = useState('team2');
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError('');
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const before = form.get('before_csv') as File;
-    const after = form.get('after_csv') as File;
-    const portfolioId = String(form.get('portfolio_id'));
-    const beforeDate = String(form.get('before_date'));
-    const afterDate = String(form.get('after_date'));
-    if (beforeDate >= afterDate) {
-      setError('Вторая дата должна быть позже первой.');
-      return;
-    }
-    if (before.size > maxBytes || after.size > maxBytes) {
-      setError('Размер каждого CSV должен быть не больше 4 МБ.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      const [before_csv, after_csv] = await Promise.all([before.text(), after.text()]);
-      const started = await requestCase1<{ id: string }>('/api/case1/runs/portfolios', AbortSignal.timeout(30_000), {
-        portfolio_id: portfolioId, valuation: form.get('valuation'),
-        before_date: beforeDate, after_date: afterDate, before_csv, after_csv,
-      });
-      formElement.reset();
-      setValuation('team2');
-      onStart(started.id, portfolioId);
-    } catch (reason) {
-      setError(case1Error(reason));
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const { dates, changeDate, submitting, error, valuation, setValuation, submit } = usePortfolioUpload(onStart);
 
   return <section className={p.panel} aria-labelledby="portfolio-upload">
     <h2 className={s.sectionTitle} id="portfolio-upload">Загрузить отчётные срезы</h2>
@@ -82,13 +42,14 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
           </label>
         </div>
         <div className={p.fieldsRow}>
-          <label>Первая дата<input type="date" name="before_date" max="9969-12-31" required /></label>
+          <label>Первая дата<input type="date" name="before_date" onChange={(e) => changeDate('before', e.target.value)} max="9969-12-31" required /></label>
           <SnapshotFile name="before_csv" label="CSV первого среза" />
         </div>
         <div className={p.fieldsRow}>
-          <label>Вторая дата<input type="date" name="after_date" max="9969-12-31" required /></label>
+          <label>Вторая дата<input type="date" name="after_date" onChange={(e) => changeDate('after', e.target.value)} max="9969-12-31" required /></label>
           <SnapshotFile name="after_csv" label="CSV второго среза" />
         </div>
+        {valuation === 'team2' && <CurvePreview {...dates} />}
         <div><button className={p.submit}>Загрузить и рассчитать</button></div>
       </fieldset>
       {submitting && <p role="status">Отправляем срезы…</p>}

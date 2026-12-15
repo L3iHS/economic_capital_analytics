@@ -7,6 +7,7 @@ import type { DealPage, DealPaymentPage, PaymentPeriod, RecentRuns, Run } from '
 import { contextFromRun, scenarioForRun, workspaceHash } from './data/portfolioContext';
 import type { PortfolioContext } from './data/portfolioContext';
 import { useCase1Resource } from './data/useCase1Resource';
+import { usePortfolioPayments } from './data/usePortfolioPayments';
 import { currencyAmount, displayCurveName } from './domain/portfolio';
 import { formatDate } from './domain/sensitivity';
 import { DealTable, DnpvMetrics, Effects, LoadError, PageControls, ReportDateSelect } from './PortfolioTables';
@@ -81,6 +82,8 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
   const [filter, setFilter] = useState('');
   const [searchError, setSearchError] = useState('');
   const [portfolioPeriod, setPortfolioPeriod] = useState<PaymentPeriod>('after');
+  const payments = usePortfolioPayments(run.id, portfolioPeriod);
+  const paymentCurrency = selected ? undefined : payments.paymentCurrency;
   const [dealDate, setDealDate] = useState<{ id: string; period: PaymentPeriod }>();
   const dealPeriod = dealDate && dealDate.id === selected ? dealDate.period : 'after';
   const paymentPeriod = selected ? dealPeriod : portfolioPeriod;
@@ -96,8 +99,9 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
   useEffect(() => {
     const label = [selected ? `Сделка №${selected}` : undefined, scenarioLabel && displayCurveName(scenarioLabel)]
       .filter(Boolean).join(' · ');
-    reportAssistantContext({ deal_id: selected, payment_period: paymentPeriod }, label || undefined);
-  }, [selected, paymentPeriod, scenarioLabel, reportAssistantContext]);
+    reportAssistantContext({ deal_id: selected, payment_period: paymentPeriod, payment_currency: paymentCurrency },
+      label || undefined);
+  }, [selected, paymentPeriod, paymentCurrency, scenarioLabel, reportAssistantContext]);
 
   function selectDeal(id: string) {
     onContext(context, id);
@@ -154,7 +158,7 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
     </section>
     {selected && <DealPayments key={selected} run={run} id={selected} scenario={scenario} stress={stress}
       period={dealPeriod} onPeriod={(period) => setDealDate({ id: selected, period })} />}
-    <PortfolioPayments run={run} period={portfolioPeriod} onPeriod={setPortfolioPeriod} />
+    <PortfolioPayments run={run} period={portfolioPeriod} onPeriod={setPortfolioPeriod} payments={payments} />
   </>;
 }
 

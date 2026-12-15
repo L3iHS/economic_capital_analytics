@@ -1,0 +1,17 @@
+.preview {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-size: .8125rem;
+}
+
+.preview > p { margin: 0; }
+.preview [role='region'] { margin: 0; max-height: 17rem; }
+.preview thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+  color: var(--color-secondary);
+}
+.preview button[aria-expanded='true'] { background: var(--color-hover); }
+.preview [role="combobox"] { width: auto; }

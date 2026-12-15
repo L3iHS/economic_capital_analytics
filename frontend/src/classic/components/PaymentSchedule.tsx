@@ -1,3 +1,4 @@
+import { tenorLabel } from '../../domain/tenor';
 import { useState } from 'react';
 import { formatDate, formatPercent, formatRub, formatSignedRub } from '../../domain/sensitivity';
 import type { DiscountCurve, PaymentDiscount, PaymentRow } from '../../domain/sensitivity';
@@ -67,7 +68,7 @@ export default function PaymentSchedule({ payments, label, curve, baseCurveId, d
               <td>{money(row.cashflow)}</td>
               <td>{money(row.balance)}</td>
               <td className={d.discountColumn}>{row.days_to_payment ?? '—'}</td>
-              <td>{discount?.bucket ?? '—'}</td>
+              <td>{discount?.bucket ? tenorLabel(discount.bucket) : '—'}</td>
               <td>{discount ? fraction.format(discount.tenor) : '—'}</td>
               <td>{discount ? formatPercent(discount.rate) : '—'}</td>
               <td>{discount ? factor.format(Number(discount.factor)) : '—'}</td>

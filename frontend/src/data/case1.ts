@@ -172,6 +172,7 @@ export interface PortfolioPaymentOverview {
     currency: string;
     months: (PaymentTotals & { month: string })[];
     later: PaymentTotals;
+    terms?: (PaymentTotals & { label: string | null; end: string | null })[];
   }[];
 }
 

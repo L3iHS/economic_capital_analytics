@@ -15,6 +15,7 @@
 
 .fields {
   display: grid;
+  min-width: 0;
   gap: 14px;
   margin: 0;
   padding: 0;
