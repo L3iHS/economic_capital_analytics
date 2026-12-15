@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { ArrowRight, ArrowUp, ChevronRight, LoaderCircle, Sparkles, X } from 'lucide-react';
 import { askAssistant, assistantQuestionLimit, sourceLink } from './data/assistant';
 import type { AssistantContext, AssistantTurn, AssistantView } from './data/assistant';
+import { readThreads, saveReply, threadKey, writeThreads } from './data/assistantHistory';
 import s from './AssistantPanel.module.css';
 
 const questions: Record<AssistantView, readonly string[]> = {
@@ -50,10 +51,10 @@ function SourceDocument({ url, label }: { url: string; label: string }) {
 }
 
 function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavigate: (href: string) => void }) {
-  if (reply.mode !== 'local' && !reply.sources.length) return null;
+  if (!reply.sources.length) return null;
   return <div className={s.references}>
     {reply.mode === 'local' && <p className={s.mode}>Справка по данным и методике</p>}
-    {reply.sources.length > 0 && <ul role="list" aria-label="Источники ответа">
+    <ul role="list" aria-label="Источники ответа">
       {reply.sources.map(({ label, href }, index) => {
         const url = sourceLink(href);
         return <li key={index}>{url?.startsWith('/api/') ? <SourceDocument url={url} label={label} />
@@ -61,30 +62,23 @@ function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavig
             if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) onNavigate(url);
           }}>{label}</a> : label}</li>;
       })}
-    </ul>}
+    </ul>
   </div>;
 }
 
-function Conversation({ open, classic, context, history, onSave, onNavigate }: {
-  open: boolean; classic: boolean; context: AssistantContext; history: AssistantTurn[]; onSave: (history: AssistantTurn[]) => void;
+function Conversation({ open, classic, view, history, pending, onAsk, onNavigate }: {
+  open: boolean; classic: boolean; view: AssistantView; history: AssistantTurn[]; pending?: string;
+  onAsk: (question: string) => Promise<AssistantTurn['reply']>;
   onNavigate: (href: string) => void;
 }) {
   const [draft, setDraft] = useState('');
-  const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const [newReply, setNewReply] = useState<AssistantTurn['reply'] | null>(null);
-  const active = useRef<AbortController>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const lastAnswer = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
 
-  useEffect(() => {
-    if (open) return () => {
-      active.current?.abort();
-      setNewReply(null);
-    };
-  }, [open]);
   useLayoutEffect(() => {
     const log = transcript.current;
     if (!open || !log || !followLatest.current) return;
@@ -108,31 +102,17 @@ function Conversation({ open, classic, context, history, onSave, onNavigate }: {
 
   async function send(question: string) {
     const text = question.trim();
-    if (!open || !text || active.current) return;
-    const request = new AbortController();
-    active.current = request;
+    if (!open || !text || pending) return;
     followLatest.current = true;
     setDraft('');
     setError('');
-    setPending(text);
-
     try {
-      const timeout = AbortSignal.timeout(125_000);
-      const reply = await askAssistant(context, history, text, AbortSignal.any([request.signal, timeout]));
-      if (!request.signal.aborted) {
-        setNewReply(reply);
-        onSave([...history.slice(-11), { question: text, reply }]);
-      }
+      setNewReply(await onAsk(text));
     } catch (reason) {
-      if (!request.signal.aborted) {
-        setDraft((current) => current || text);
-        setError(reason instanceof DOMException && reason.name === 'TimeoutError'
-          ? 'Ответ занимает слишком много времени. Попробуйте ещё раз.'
-          : 'Не удалось получить ответ. Попробуйте ещё раз.');
-      }
-    } finally {
-      active.current = null;
-      setPending('');
+      setDraft((current) => current || text);
+      setError(reason instanceof DOMException && reason.name === 'TimeoutError'
+        ? 'Ответ занимает слишком много времени. Попробуйте ещё раз.'
+        : 'Не удалось получить ответ. Попробуйте ещё раз.');
     }
   }
 
@@ -149,7 +129,7 @@ function Conversation({ open, classic, context, history, onSave, onNavigate }: {
         followLatest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
       }}>
       {!history.length && !pending && <div className={s.prompts}>
-        {questions[context.view].map((question) => <button key={question} type="button"
+        {questions[view].map((question) => <button key={question} type="button"
           onClick={() => { void send(question); }}>{question}<ArrowRight size={14} aria-hidden="true" /></button>)}
       </div>}
       {history.map(({ question, reply }, index) => <div key={index} className={s.turn}>
@@ -198,9 +178,12 @@ export default function AssistantPanel({ open, classic = false, onClose, context
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [threads, setThreads] = useState<Map<string, AssistantTurn[]>>(() => new Map());
-  const contextKey = JSON.stringify(context);
+  const [threads, setThreads] = useState(readThreads);
+  const [pending, setPending] = useState(() => new Map<string, string>());
+  const contextKey = threadKey(context);
   const history = threads.get(contextKey) ?? [];
+
+  useEffect(() => { writeThreads(threads); }, [threads]);
 
   useLayoutEffect(() => {
     const dialog = panel.current;
@@ -249,14 +232,20 @@ export default function AssistantPanel({ open, classic = false, onClose, context
     };
   }, [open]);
 
-  function save(turns: AssistantTurn[]) {
-    setThreads((previous) => {
-      const next = new Map(previous);
-      next.delete(contextKey);
-      next.set(contextKey, turns);
-      if (next.size > 10) next.delete(next.keys().next().value!);
-      return next;
-    });
+  // Keep the initiating context even if the panel closes or the selection changes.
+  async function ask(question: string) {
+    setPending(previous => new Map(previous).set(contextKey, question));
+    try {
+      const reply = await askAssistant(context, history, question, AbortSignal.timeout(125_000));
+      setThreads(previous => saveReply(previous, contextKey, { question, reply }));
+      return reply;
+    } finally {
+      setPending(previous => {
+        const next = new Map(previous);
+        next.delete(contextKey);
+        return next;
+      });
+    }
   }
 
   return <dialog className={s.panel} id="dashboard-assistant" aria-labelledby="assistant-title" data-classic={classic}
@@ -271,6 +260,7 @@ export default function AssistantPanel({ open, classic = false, onClose, context
       </button>}
     </header>
     {classic && caption && <p className={s.context}>{caption}</p>}
-    <Conversation key={contextKey} open={open} classic={classic} context={context} history={history} onSave={save} onNavigate={onNavigate} />
+    <Conversation key={contextKey} open={open} classic={classic} view={context.view} history={history}
+      pending={pending.get(contextKey)} onAsk={ask} onNavigate={onNavigate} />
   </dialog>;
 }

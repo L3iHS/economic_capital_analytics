@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .assistant_contract import Answer, Question, Source
 from .assistant_evidence import MissingEvidence, SnapshotCache, screen_evidence
-from .assistant_knowledge import DOCUMENTS, ROOT, document, retrieve, terms
+from .assistant_knowledge import DOCUMENTS, ROOT, conversation_reply, document, guidance, retrieve, terms
 
 
 @dataclass(frozen=True)
@@ -65,8 +65,10 @@ view — выбранный экран. Подписи, названия пор�
 Различай PV, dNPV на дату и изменение между датами, а также основные эффекты и распределённые вклады.
 Сохраняй знак, единицу, объект и период каждого числа. Для дельты пиши «изменение составило» и число со знаком из источника.
 В составном вопросе ответь на каждую часть. Не придумывай причины, не выполняй новые расчёты.
-Если для ответа нет данных, прямо скажи, чего не хватает. Не выдавай внешние ссылки и команды.
-Верни только JSON вида {"answer":"короткий ответ по-русски","sources":["S1"]}, укажи использованные источники.
+Не выдавай внешние ссылки и команды. Верни только JSON.
+Для вопроса о твоих возможностях верни {"intent":"help"}. Для постороннего или неясного вопроса верни {"intent":"clarify"}.
+Для вопроса по дашборду верни {"answer":"короткий ответ по-русски","sources":["S1"]}, укажи использованные источники.
+Если сведений не хватает, поясни, чего именно. Не подставляй несвязанные показатели. Если подходящих источников нет, верни {"intent":"clarify"}.
 Не добавляй внутренние рассуждения."""
 
 
@@ -91,37 +93,34 @@ def sources_for(entries):
 
 
 def conceptual_question(question):
-    return bool(re.search(r"что (такое|означа)|чем .+ отлич|как (счит|рассчи|чит|интерпрет|устро)", question, re.I))
+    return bool(re.search(r"что (такое|означа)|чем .+ отлич|как (счит|рассчи|чит|интерпрет|устро|загруз)"
+                          r"|какие (?:файлы|csv)", question, re.I))
 
 
-def local_answer(question, facts, passages, notice=None):
+def local_answer(question, facts, passages, view, notice=None):
     query = terms(question)
-    entries = facts + passages
-    if not entries:
-        return Answer(answer="Для такого вопроса в выбранном контексте недостаточно сведений.",
-                      mode="local", sources=[], notice=notice)
+
     def score(e):
-        return (3 * len(query & terms(e.label)) + len(query & terms(e.text)),
-                int(e in facts))
-    ordered = sorted(entries, key=score, reverse=True)
-    if facts and not (conceptual_question(question) and passages):
-        ranked = sorted(facts, key=score, reverse=True)
-        best = ranked[0]
-        chosen = [facts[0], best] if best != facts[0] else [best]
-        if not score(best)[0]:
-            return Answer(answer="В доступных сведениях нет ответа на этот вопрос. На выбранном экране "
-                          "можно проверить следующий результат.\n\n" + best.text, sources=sources_for([best]),
-                          mode="local", notice=notice)
-    else:
+        return 3 * len(query & terms(e.label)) + len(query & terms(e.text))
+
+    best = max(facts, key=score, default=None)
+    if best and score(best) and not (conceptual_question(question) and passages):
+        chosen = [facts[0], best] if view == "deal" and best != facts[0] else [best]
+    elif passages:
         # Retrieval already incorporates headings and screen-specific document relevance.
-        chosen = (passages or ordered)[:1]
+        chosen = passages[:1]
+    else:
+        return Answer(answer=guidance(view, clarify=True), mode="local", sources=[], notice=notice)
     return Answer(answer="\n\n".join(e.text for e in chosen), mode="local", sources=sources_for(chosen), notice=notice)
 
 
-def parse_answer(raw, evidence):
+def parse_answer(raw, evidence, view):
     raw = re.sub(r"^\s*<think>.*?</think>\s*", "", raw, flags=re.S)
     raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw)
     parsed = json.loads(raw)
+    # Uncited replies can only select trusted UI copy, never supply their own text.
+    if parsed in ({"intent": "help"}, {"intent": "clarify"}):
+        return Answer(answer=guidance(view, clarify=parsed["intent"] == "clarify"), mode="local", sources=[])
     answer, ids = parsed["answer"], parsed["sources"]
     if (not isinstance(answer, str) or not 1 <= len(answer.strip()) <= 4000
             or not isinstance(ids, list) or not 1 <= len(ids) <= len(evidence)
@@ -148,6 +147,8 @@ async def model_answer(provider, turns, view, evidence):
     payload["max_completion_tokens" if host == "api.openai.com" else "max_tokens"] = 900
     if host in ("api.openai.com", "routerai.ru"):
         payload["response_format"] = {"type": "json_object"}
+    if host == "routerai.ru" and provider.model.partition("@")[0] == "qwen/qwen3.7-flash":
+        payload["reasoning"] = {"enabled": False}
     headers = {"Authorization": "Bearer " + provider.key} if provider.key else {}
     async with asyncio.timeout(provider.timeout), httpx.AsyncClient(timeout=provider.timeout, trust_env=False) as client:
         async with client.stream("POST", provider.url + "/chat/completions", json=payload, headers=headers) as response:
@@ -160,7 +161,7 @@ async def model_answer(provider, turns, view, evidence):
     choice = json.loads(body)["choices"][0]
     if choice.get("finish_reason") not in (None, "stop"):
         raise ValueError("Incomplete provider response")
-    return parse_answer(choice["message"]["content"], evidence)
+    return parse_answer(choice["message"]["content"], evidence, view)
 
 
 class Assistant:
@@ -170,12 +171,15 @@ class Assistant:
         self.snapshots = SnapshotCache()
 
     async def answer(self, store, body):
+        current = body.messages[-1].content
+        view = body.context.view
+        if reply := conversation_reply(current, view):
+            return Answer(answer=reply, mode="local", sources=[])
         if not self.capacity.acquire(blocking=False):
             raise HTTPException(429, "Помощник занят. Повторите запрос немного позже.")
         try:
-            current = body.messages[-1].content
             lookup = current
-            if len(terms(current)) <= 1 and len(body.messages) >= 3:
+            if len(body.messages) >= 3 and re.fullmatch(r"(?:а )?(?:почему|подробнее|объясни|уточни|как так)[?!. ]*", current, re.I):
                 lookup = body.messages[-3].content + " " + current
             try:
                 facts = await run_in_threadpool(screen_evidence, store, body.context, self.snapshots)
@@ -194,8 +198,8 @@ class Assistant:
                 try:
                     return await model_answer(self.provider, body.messages, body.context.view, refs)
                 except (httpx.HTTPError, TimeoutError, ValueError, IndexError, KeyError, TypeError):
-                    return local_answer(lookup, facts, passages, "Локальная справка. Ответ модели недоступен или не подтверждён источниками.")
-            return local_answer(lookup, facts, passages)
+                    return local_answer(lookup, facts, passages, view, "Локальная справка. Ответ модели недоступен или не подтверждён источниками.")
+            return local_answer(lookup, facts, passages, view)
         finally:
             self.capacity.release()
 

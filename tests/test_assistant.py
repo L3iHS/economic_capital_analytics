@@ -100,6 +100,71 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/assistant/chat", json={
             **body, "context": {"view": "deals", "deal_id": str(2**63)}}).status_code, 422)
 
+    def test_help_does_not_read_or_send_a_portfolio(self):
+        with patch("economic_capital.assistant_api.screen_evidence", side_effect=AssertionError), \
+             patch("economic_capital.assistant_api.model_answer", side_effect=AssertionError):
+            for view, example in (("overview", "датами"), ("factors", "фактор"), ("deals", "сделк"),
+                                  ("data", "файл"), ("deal", "сценарий"), ("generator", "портфель")):
+                reply = self.post({**self.ctx, "view": view}, "что ты умеешь?")
+                self.assertIn(example, reply["answer"].lower())
+                self.assertNotIn("RUB", reply["answer"])
+                self.assertEqual(reply["sources"], [])
+            for prompt in ("Привет!", "Добрый день! Чем ты можешь помочь?", "Кто ты?", "Какие у тебя возможности?",
+                           "Привет, расскажи, что ты умеешь?", "Кто ты такой?"):
+                self.assertIn("помощник", self.post(question=prompt)["answer"].lower())
+            self.assertIn("Пожалуйста", self.post(question="Спасибо!")["answer"])
+
+    def test_help_and_fallback_do_not_displace_or_invent_facts(self):
+        for prompt in ("Привет! Что изменилось между датами?", "Можешь объяснить изменение dNPV?"):
+            self.assertIn("-30,00 RUB", self.post(question=prompt)["answer"])
+        for prompt in ("Какая погода в Москве?", "Как приготовить борщ?", "Какой прогноз погоды на завтра?"):
+            reply = self.post(question=prompt)
+            self.assertFalse(reply["sources"])
+            self.assertNotIn("RUB", reply["answer"])
+            self.assertNotIn("test-A", reply["answer"])
+        for prompt in ("Как загрузить данные?", "Какие файлы нужны для сравнения?"):
+            self.assertIn("два CSV", self.post({"view": "overview"}, prompt)["answer"])
+
+    def test_short_followup_respects_change_of_topic(self):
+        def followup(text):
+            return self.client.post("/api/assistant/chat", json={"context": self.ctx, "messages": [
+                {"role": "user", "content": "Как изменился dNPV между датами?"},
+                {"role": "assistant", "content": "Изменение составило -30,00 RUB."},
+                {"role": "user", "content": text}]}).json()
+        self.assertIn("-30,00 RUB", followup("Подробнее")["answer"])
+        self.assertNotIn("RUB", followup("Погода?")["answer"])
+        pv = followup("А PV?")
+        self.assertEqual([item["label"] for item in pv["sources"]], ["Изменение PV"])
+        self.assertIn("70,00 RUB", pv["answer"])
+
+    def test_routerai_speed_setting_and_safe_model_intents(self):
+        import asyncio
+        import httpx
+        from economic_capital.assistant_api import Assistant, Provider
+        from economic_capital.assistant_contract import Question
+        body = Question(context=self.ctx, messages=[{"role": "user", "content": "Расскажи о своих функциях"}])
+        def run(model, payload, url="https://routerai.ru/api/v1"):
+            service = Assistant(Provider(url, model, key="test-only"))
+            outgoing = []
+            def transport(request):
+                outgoing.append(json.loads(request.content))
+                return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload)}}]})
+            client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+            with patch("economic_capital.assistant_api.httpx.AsyncClient", return_value=client):
+                reply = asyncio.run(service.answer(self.store, body))
+            return reply, outgoing[0]
+        model = "qwen/qwen3.7-flash@provider=alibaba&allow_fallbacks=false"
+        reply, payload = run(model, {"intent": "help"})
+        self.assertIn("помощник", reply.answer.lower())
+        self.assertEqual(payload["reasoning"], {"enabled": False})
+        reply, payload = run("other-model", {"intent": "clarify"})
+        self.assertNotIn("reasoning", payload)
+        self.assertFalse(reply.sources)
+        reply, payload = run(model, {"intent": "help", "answer": "9999 RUB"}, "http://localhost:9876/v1")
+        self.assertNotIn("reasoning", payload)
+        self.assertNotIn("9999", reply.answer)
+        self.assertFalse(reply.sources)
+
     def test_snapshot_reference_never_substitutes_excel_or_requests_new_snapshot(self):
         from economic_capital.assistant_evidence import SnapshotCache, screen_evidence
         from economic_capital.assistant_contract import Screen

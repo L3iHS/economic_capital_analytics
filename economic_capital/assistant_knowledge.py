@@ -5,6 +5,43 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
+
+_EXAMPLES = {
+    "overview": "Как изменился PV между датами?",
+    "factors": "Какой фактор сильнее всего повлиял на изменение dNPV?",
+    "deals": "Какие сделки дали наибольший вклад в изменение портфеля?",
+    "data": "Какие файлы нужны для сравнения двух дат?",
+    "deal": "Какой сценарий сильнее всего меняет PV сделки?",
+    "generator": "Как повторно создать такой же тестовый портфель?",
+}
+
+
+def guidance(view: str, *, clarify: bool = False) -> str:
+    if clarify:
+        intro = "Мне не хватает данных, чтобы ответить. Уточните, какой показатель или раздел дашборда вас интересует."
+    else:
+        intro = ("Я помощник по дашборду. Могу сравнить показатели за две даты, объяснить PV и dNPV, "
+                 "разобрать вклад факторов и сделок или подсказать, как загрузить данные.")
+    return f"{intro}\n\nНапример, на этом экране можно спросить «{_EXAMPLES[view]}»"
+
+
+def conversation_reply(question: str, view: str) -> str | None:
+    """Only standalone social turns can skip the calculation and provider."""
+    text = " ".join(re.findall(r"\w+", question.casefold().replace("ё", "е")))
+    greeting = re.match(r"^(?:привет|здравствуй(?:те)?|добрый (?:день|вечер)|доброе утро|приветствую)\b", text)
+    if greeting:
+        text = text[greeting.end():].strip()
+        if not text:
+            return "Здравствуйте! " + guidance(view)
+    if text in {"спасибо", "большое спасибо", "спасибо большое", "благодарю"}:
+        return "Пожалуйста!"
+    if re.fullmatch(r"(?:(?:а|скажи|расскажи|подскажи|пожалуйста) )*(?:кто ты(?: такой)?|что (?:ты )?(?:умеешь|можешь)(?: делать)?|"
+                    r"чем (?:ты )?можешь (?:мне )?помочь|какие (?:у тебя|твои) (?:возможности|функции)|"
+                    r"расскажи о себе|помощь)", text):
+        return guidance(view)
+    return None
+
+
 # Section boundaries exclude worked examples and instructions for historical UI versions.
 DOCUMENTS = {
     "dnpv": ("docs/development/portfolio-dnpv.md", "Факторы и взаимодействия", {
@@ -51,7 +88,8 @@ def document(slug: str) -> tuple[Evidence, ...]:
     return tuple(entries)
 
 
-_STOP = set("что как какой какие какая такое это чем для вот ли мне мы при этой этом есть мне про почему объясни покажи пожалуйста".split())
+_STOP = set(("что как какой какие какая такое это чем для вот при этой этом есть мне про почему объясни "
+             "покажи пожалуйста привет здравствуйте расскажи подскажи скажи можешь").split())
 
 
 def terms(text: str) -> set[str]:
@@ -61,12 +99,17 @@ def terms(text: str) -> set[str]:
 
 def retrieve(question: str, view: str) -> list[Evidence]:
     query = terms(question)
+    if any(term.startswith("файл") for term in query):
+        query.add("csv")
     ranked = []
     for slug in DOCUMENTS:
         for passage in document(slug):
             words = terms(passage.text)
             matches = len(query & words)
             heading = len(query & terms(passage.label))
+            if not heading and matches == 1 and len(query) > 2 and "csv" not in query & words:
+                # A single incidental word in a paragraph is not a relevant answer.
+                continue
             score = matches + 2 * heading
             # Prioritize workflow documentation on the two input screens.
             if score and view in ("data", "generator") and slug == "inputs":
