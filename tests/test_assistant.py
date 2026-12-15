@@ -54,7 +54,7 @@ class AssistantTests(unittest.TestCase):
 
     def test_scope_and_rank_for_real_storage(self):
         reply = self.post()
-        self.assertEqual(reply["mode"], "local")
+        self.assertEqual(reply["mode"], "calculation")
         self.assertIn("-30,00 RUB", reply["answer"])
         self.assertIn("test-A", reply["answer"])
         self.assertIn("scenario=up", reply["sources"][0]["href"])
@@ -181,13 +181,14 @@ class AssistantTests(unittest.TestCase):
             self.assertNotIn(invalid["answer"], reply.answer)
             self.assertFalse(reply.sources)
 
-    def test_lookup_switches_context_once_and_keeps_citation_checks(self):
+    def test_semantic_routing_only_allows_bounded_operations(self):
         import asyncio
         from economic_capital.assistant_api import Assistant, Provider, parse_answer
         from economic_capital.assistant_contract import Question
         service = Assistant(Provider("http://127.0.0.1/v1", "test-only"))
-        body = Question(context=self.ctx, messages=[{"role": "user", "content": "Объясни цифры"}])
-        responses = iter([{"intent": "lookup"}, {"answer": "Изменение -30,00 RUB.", "sources": ["S1"]}])
+        body = Question(context=self.ctx, messages=[{"role": "user", "content": "Что здесь произошло?"}])
+        responses = iter([{"tool": "change", "style": "explain"},
+                          {"answer": "В стрессе отставание от базовой оценки увеличилось.", "sources": ["S1"]}])
         async def respond(provider, turns, view, evidence):
             return parse_answer(json.dumps(next(responses)), evidence)
         with patch("economic_capital.assistant_api.model_answer", side_effect=respond) as ask:
@@ -195,11 +196,80 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(ask.await_count, 2)
         self.assertEqual(answer.mode, "model")
         self.assertEqual(answer.sources[0].label, "Изменение dNPV")
-        with patch("economic_capital.assistant_api.model_answer", return_value=None) as ask:
+        self.assertIn("-30,00 RUB", answer.answer)
+        for args in ({"tool": "delete"}, {"tool": "deals", "limit": 2000},
+                     {"tool": "change", "run_id": "b" * 32}, {"tool": "curve", "term": "no"}):
+            with self.assertRaises(ValueError):
+                parse_answer(json.dumps(args), {})
+        with patch("economic_capital.assistant_api.model_answer",
+                   return_value=parse_answer('{"tool":"deal_factors","deal_id":"11"}', {})):
             answer = asyncio.run(service.answer(self.store, body))
-        self.assertEqual(ask.await_count, 2)
-        self.assertEqual(answer.mode, "local")
-        self.assertNotIn("RUB", answer.answer)
+        self.assertIn("Уточните номер", answer.answer)
+
+    def test_ranking_and_followup_are_bound_to_actual_results(self):
+        ctx = {"view": "factors", "portfolio_id": "demo:synthetic-monthly",
+               "series_id": "demo:synthetic-monthly", "method": "direct", "scenario": "up",
+               "before": "2024-01-01", "after": "2024-02-01"}
+        turns = []
+        def ask(text):
+            turns.append({"role":"user", "content":text})
+            result = self.client.post("/api/assistant/chat", json={"context":ctx, "messages":turns}).json()
+            turns.append({"role":"assistant", "content":"Непроверенные сведения ID 99999.", "focus":result.get("focus")})
+            return result
+        winner = ask("Какая сделка дала самый большой отрицательный вклад?")
+        self.assertEqual(winner["focus"]["deal_id"], "1023")
+        self.assertIn("-173 172,53", winner["answer"])
+        reason = ask("За счёт какого фактора именно у этой сделки?")
+        self.assertEqual(reason["focus"]["deal_id"], "1023")
+        self.assertIn("Новые сделки", reason["answer"])
+        simple = ask("Объясни по-простому, без цифр")
+        self.assertNotRegex(simple["answer"], r"\d")
+        self.assertIn("появилась", simple["answer"])
+        self.assertEqual(simple["focus"]["deal_id"], "1023")
+        self.assertIn("364 396,52", ask("Какой фактор сильнее всего компенсировал падение по портфелю?")["answer"])
+        other = self.post(ctx, "Какая сделка дала максимальный вклад по модулю?")
+        self.assertEqual(other["focus"]["deal_id"], "1052")
+        self.assertIn("179 712,88", other["answer"])
+
+    def test_comparison_and_deal_ranking_can_share_one_answer(self):
+        result = self.post(question="Как изменился dNPV и какие сделки дали наибольший вклад?")
+        self.assertIn("-30,00 RUB", result["answer"])
+        self.assertLess(result["answer"].index("ID 22"), result["answer"].index("ID 11"))
+        self.assertEqual(result["focus"]["deal_id"], "22")
+        dual = self.post(question="Как изменились PV и dNPV?")
+        self.assertIn("70,00 RUB", dual["answer"])
+        self.assertIn("-30,00 RUB", dual["answer"])
+
+    def test_portfolio_stress_ranking_distinguishes_level_and_change(self):
+        with self.store.connect() as db:
+            data = json.loads(db.execute("SELECT summary FROM runs WHERE id=?", (self.run,)).fetchone()[0])
+            data["dnpv"]["flat"] = {"before":"-200", "after":"-203", "delta":"-3"}
+            data["curve_source"]["scenarios"]["flat"] = "Другой стресс"
+            data["scenarios"]["flat"] = data["scenarios"]["up"]
+            db.execute("UPDATE runs SET summary=? WHERE id=?", (json.dumps(data), self.run))
+        end = self.post(question="Какой стресс дал самый низкий dNPV на вторую дату?")
+        self.assertIn("-203,00", end["answer"])
+        self.assertIn("scenario=flat", end["sources"][0]["href"])
+        follow = self.client.post("/api/assistant/chat", json={"context":self.ctx, "messages":[
+            {"role":"user", "content":"Какой стресс дал самый низкий dNPV на вторую дату?"},
+            {"role":"assistant", "content":end["answer"], "focus":end["focus"]},
+            {"role":"user", "content":"Как изменился dNPV в этом сценарии?"}]}).json()
+        self.assertIn("-3,00 RUB", follow["answer"])
+        self.assertIn("scenario=flat", follow["sources"][0]["href"])
+        period = self.post(question="Какой сценарий сильнее всего снизил dNPV за период?")
+        self.assertIn("-30,00", period["answer"])
+        self.assertEqual(period["focus"]["scenario_id"], "up")
+
+    def test_scenario_maximum_is_independent_of_highlight(self):
+        ctx = {"view": "deal", "sensitivity_source": "excel", "curve_id": "base",
+               "sensitivity_scenario": "principal-up"}
+        for q in ["Какой сценарий сильнее всего меняет PV сделки?", "Какой самый большой рост PV по сценариям?"]:
+            result = self.post(ctx, q)
+            self.assertEqual(result["focus"]["scenario_id"], "kind-rgm")
+            self.assertIn("214 038,98", result["answer"])
+            self.assertTrue(result["sources"][0]["href"].endswith("kind-rgm"))
+        selected = self.post(ctx, "Покажи выбранный сценарий")
+        self.assertEqual(selected["focus"]["scenario_id"], "principal-up")
 
     def test_exact_conversation_repeat_gets_one_rephrase(self):
         import asyncio
@@ -255,37 +325,34 @@ class AssistantTests(unittest.TestCase):
         from economic_capital.assistant_api import Assistant, Provider
         from economic_capital.assistant_contract import Question
         service = Assistant(Provider("http://127.0.0.1/v1", "test-only", timeout=2))
-        question = Question(context=self.ctx, messages=[{"role": "user", "content": "Что изменилось?"}])
+        question = Question(context=self.ctx, messages=[{"role": "user", "content": "Объясни изменение dNPV"}])
         # Never use configured credentials or real network for the provider contract.
         outgoing = []
-        def run(reply, correction=None):
-            responses = iter([reply, correction or reply])
+        def run(reply):
             def transport(request):
-                outgoing.append(request.content.decode())
+                outgoing.append(json.loads(request.content))
                 return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
-                    "message": {"content": json.dumps(next(responses), ensure_ascii=False)}}]})
-            client_type = httpx.AsyncClient
-            def local_client(**kwargs):
-                return client_type(transport=httpx.MockTransport(transport), **kwargs)
-            with patch("economic_capital.assistant_api.httpx.AsyncClient", side_effect=local_client):
+                    "message": {"content": json.dumps(reply, ensure_ascii=False)}}]})
+            client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+            with patch("economic_capital.assistant_api.httpx.AsyncClient", return_value=client):
                 return asyncio.run(service.answer(self.store, question))
-        valid = run({"answer": "На 29.02.2024 dNPV составила -80,00 RUB.", "sources": ["S1"]})
+        valid = run({"answer": "В стрессовом сценарии разрыв с базовой оценкой вырос.", "sources": ["S1"]})
         self.assertEqual(valid.mode, "model")
-        self.assertNotIn("private_detail", outgoing[0])
-        self.assertNotIn("payments", outgoing[0])
-        corrected = run({"answer": "Снизился на 30,00 RUB.", "sources": ["S1"]},
-                        {"answer": "Изменение составило -30,00 RUB.", "sources": ["S1"]})
-        self.assertEqual(len(outgoing), 3)
-        self.assertEqual(corrected.mode, "model")
-        self.assertIn("-30,00", corrected.answer)
-        self.assertEqual(json.loads(outgoing[1])["messages"][1], json.loads(outgoing[2])["messages"][1])
-        for reply in [{"answer": "Стало меньше.", "sources": []},
+        self.assertIn("-30,00 RUB", valid.answer)
+        self.assertNotIn("private_detail", str(outgoing))
+        self.assertNotIn("payments", str(outgoing))
+        # Even a real value attached to the wrong date must not be echoed.
+        for reply in [{"answer": "На 29.02.2024 dNPV составила -50,00 RUB.", "sources": ["S1"]},
+                      {"answer": "Стало меньше.", "sources": []},
                       {"answer": "Стало 999999 RUB.", "sources": ["S1"]},
                       {"answer": "Стало +80 RUB.", "sources": ["S1"]},
+                      {"answer": "Из источника S1", "sources": ["S1"]},
                       {"answer": "Расчёт опубликован.", "sources": ["made-up"]}]:
             fallback = run(reply)
-            self.assertEqual(fallback.mode, "local")
+            self.assertEqual(fallback.mode, "calculation")
             self.assertIn("модели", fallback.notice)
+            self.assertNotIn(reply["answer"], fallback.answer)
+            self.assertIn("-30,00 RUB", fallback.answer)
 
     def test_dotenv_and_process_precedence(self):
         from economic_capital.assistant_api import Provider

@@ -35,14 +35,20 @@ def _saved_period(store, old_snapshot, new_snapshot, scenario, details):
     return saved_direct(store, {"points": points}, 0, 1, scenario, details=details)
 
 
-def selected_period(store, portfolio, series, method, scenario, first, second, *, details=False):
+def selected_period(store, portfolio, series, method, scenario, first, second, *, details=False,
+                    unabridged: Literal["deals", "interactions"] | None = None):
+    # A query by ID or sign needs the complete group before applying a display limit.
     if method == "model":
         if portfolio != PORTFOLIO:
             raise ValueError("CatBoost доступен для встроенной синтетической истории.")
         from .dnpv_model import model_pair
-        return model_pair(first, second, scenario, details=details)
+        return model_pair(first, second, scenario, details=details, unabridged=unabridged)
+    all_details = unabridged == "deals"
     if portfolio == PORTFOLIO:
-        return demo_direct(first, second, scenario, details=details)
+        return demo_direct(first, second, scenario, details=details or all_details, all_details=all_details)
+    # Keep large user portfolios out of the dashboard's LRU cache.
+    if all_details:
+        return saved_direct(store, series, first, second, scenario, details=True, all_details=True)
     snapshots = [tuple(series["points"][i][key] for key in ("run", "period", "report_date"))
                  for i in (first, second)]
     return _saved_period(store, *snapshots, scenario, details)

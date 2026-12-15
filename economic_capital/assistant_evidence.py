@@ -1,5 +1,6 @@
 """Build small, read-only evidence packets using the same valuations as the dashboard."""
 from collections import OrderedDict
+from dataclasses import replace
 from decimal import Decimal
 from functools import lru_cache
 from heapq import nsmallest
@@ -265,6 +266,7 @@ def project_sensitivity(result):
                                           "groups": [(g["name"], g["value"]) for g in c["groups"][:8]]}
                               for c in result.get("curve_changes", [])},
             "scenarios": {s["id"]: {"label": s["label"], "change": s["change"],
+                                    "reason": next(iter(s.get("explanation", [])), ""),
                                     "delta": {k: {part: v[part] for part in ("total", "interest", "principal")}
                                               for k, v in s["delta"].items()}}
                           for s in result["scenarios"]}}
@@ -299,14 +301,7 @@ def screen_evidence(store, ctx, snapshots):
     if ctx.view in ("data", "generator"):
         return []
     if ctx.view == "deal":
-        if ctx.sensitivity_source == "excel":
-            data = excel_sensitivity()
-        elif ctx.sensitivity_source == "moex":
-            data = snapshots.get(ctx.sensitivity_snapshot)
-        else:
-            data = None
-        if not data or ctx.curve_id not in data["curves"]:
-            raise MissingEvidence("Оценка выбранной сделки на этой кривой недоступна. Откройте готовый расчёт чувствительности.")
+        data = sensitivity_data(ctx, snapshots)
         name = data["curves"][ctx.curve_id]
         src = "MOEX" if ctx.sensitivity_source == "moex" else "Excel"
         text = (f"Это отдельный контрольный пример чувствительности. Совпадение ID не связывает его со сделкой портфеля. "
@@ -347,3 +342,51 @@ def screen_evidence(store, ctx, snapshots):
         except MissingEvidence as error:
             return [as_evidence("Состояние сравнения", str(error), ctx), history]
     return saved_run(store, ctx)
+
+
+def sensitivity_data(ctx, snapshots):
+    if ctx.sensitivity_source == "excel":
+        data = excel_sensitivity()
+    elif ctx.sensitivity_source == "moex":
+        data = snapshots.get(ctx.sensitivity_snapshot)
+    else:
+        data = None
+    if not data or ctx.curve_id not in data["curves"]:
+        raise MissingEvidence("Оценка выбранной сделки на этой кривой недоступна. Откройте готовый расчёт чувствительности.")
+    return data
+
+
+def scenario_results(ctx, snapshots, plan):
+    """Compare every scenario on one curve, even when the table has a selected row."""
+    if ctx.view != "deal":
+        raise MissingEvidence("Откройте «Анализ сделки» и выберите кривую для сравнения сценариев.")
+    data = sensitivity_data(ctx, snapshots)
+    rows = []
+    for key, scenario in data["scenarios"].items():
+        if plan.scenario_id and key != plan.scenario_id:
+            continue
+        delta = scenario["delta"][ctx.curve_id]
+        amount = Decimal(str(delta["total"]))
+        if (plan.direction == "positive" and amount <= 0) or (plan.direction == "negative" and amount >= 0):
+            continue
+        rows.append((key, scenario, delta, amount))
+    if not rows:
+        raise MissingEvidence("Для выбранной кривой нет подходящего сценария.")
+    rows.sort(key=lambda row: -abs(row[-1]))
+    evidence = []
+    for key, scenario, delta, amount in rows[:plan.limit]:
+        label = scenario["label"]
+        sign = "+" if amount > 0 else ""
+        title = f"«{label}»"
+        if len(rows) > 1 and plan.limit == 1:
+            title = {"absolute": "Самое большое изменение PV по модулю",
+                     "positive": "Самый большой рост PV", "negative": "Самое большое снижение PV"}[plan.direction] + " — " + title
+        text = f"{title}. Изменение PV на кривой «{data['curves'][ctx.curve_id]}» составило {sign}{money(amount)} ₽."
+        if plan.limit == 1 or plan.style == "explain":
+            text += (f" Вклад основного долга {money(delta['principal'])} ₽, процентов {money(delta['interest'])} ₽."
+                     f" {scenario['reason']}")
+        row = as_evidence("Сценарий сделки · " + label, text.strip(), ctx, focus=f"deal-scenario-{key}")
+        movement = "выросла" if amount > 0 else "снизилась" if amount < 0 else "не изменилась"
+        meaning = f"Стоимость сделки {movement}. {scenario['reason']}"
+        evidence.append(replace(row, meaning=meaning.strip()))
+    return rows[0][0], evidence

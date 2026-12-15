@@ -16,7 +16,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY economic_capital/ ./economic_capital/
 RUN pip install --no-cache-dir ".[dashboard,dnpv-model]"
-COPY docs/development/portfolio-dnpv.md docs/development/valuation.md ./docs/development/
+COPY docs/development/portfolio-dnpv.md docs/development/valuation.md docs/development/assistant-guide.md ./docs/development/
 COPY docs/learning/cashflows/discounting.md docs/learning/cashflows/payments.md ./docs/learning/cashflows/
 COPY frontend/src/data/deal-sensitivity.json ./frontend/src/data/
 COPY tests/fixtures/reference_ann.json ./reference_ann.json

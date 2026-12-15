@@ -136,7 +136,7 @@ def _interactions(scenario: str, index: int):
     return model.get_feature_importance(_pool(points[index].inputs), type="ShapInteractionValues", thread_count=THREADS)
 
 
-def model_pair(first: int, second: int, scenario: str, *, details: bool = False) -> dict:
+def model_pair(first: int, second: int, scenario: str, *, details: bool = False, unabridged=None) -> dict:
     _, points, quality = trained_model(scenario)
     before, after = points[first], points[second]
     common = _positions(before, after)
@@ -153,9 +153,9 @@ def model_pair(first: int, second: int, scenario: str, *, details: bool = False)
     result = period(first_month.snapshot.report_date, second_month.snapshot.report_date,
                     amount(before.total), amount(after.total), contributions, [], rounding, residual)
     result.update(predicted_delta=amount(predicted), holdout=first >= TRAIN_MONTHS, quality=quality if details else None)
-    if not details:
+    if not details and not unabridged:
         return result
-    if common:
+    if common and unabridged != "deals":
         left, right = _interactions(scenario, first), _interactions(scenario, second)
         interactions = [
             {"factors": [name, FEATURES[k]], "contribution": amount(fsum(
@@ -163,10 +163,13 @@ def model_pair(first: int, second: int, scenario: str, *, details: bool = False)
             ))}
             for column, name in enumerate(FEATURES) for k in range(column + 1, len(FEATURES))
         ]
-        result["interactions"] = sorted(
+        ranked = sorted(
             (item for item in interactions if Decimal(item["contribution"])),
             key=lambda item: -abs(Decimal(item["contribution"])),
-        )[:6]
+        )
+        result["interactions"] = ranked if unabridged else ranked[:6]
+    if unabridged == "interactions":
+        return result
     deal_items = []
     for key, i, j in common:
         values = {feature: amount(after.shap[j, column] - before.shap[i, column])
@@ -178,4 +181,4 @@ def model_pair(first: int, second: int, scenario: str, *, details: bool = False)
     for key in before.dnpv.keys() - after.dnpv.keys():
         value = amount(-before.dnpv[key])
         deal_items.append((key, product(first_month.rows[key]), value, {"exits": value}))
-    return {**result, **deal_detail(deal_items)}
+    return {**result, **deal_detail(deal_items, all_details=unabridged == "deals")}
