@@ -27,7 +27,8 @@ def restore_curve(record: dict) -> DiscountCurve:
 def series_key(summary: dict, curves: dict) -> str:
     market = summary.get("market")
     if market:
-        return "team2:" + market["scenario_version"]
+        source = ":team1" if market.get("valuation_source") == "team1" else ""
+        return "team2:" + market["scenario_version"] + source
     return "reference:" + sha256(json.dumps(curves["before"], sort_keys=True).encode()).hexdigest()
 
 

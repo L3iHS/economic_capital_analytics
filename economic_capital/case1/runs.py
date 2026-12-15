@@ -1,5 +1,6 @@
 """Store completed batches and serve saved portfolio runs by ID."""
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 import json
@@ -9,7 +10,7 @@ import sqlite3
 from threading import Lock
 from uuid import uuid4
 
-from ..valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot
+from ..valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot, market_buckets
 from .comparison import Snapshot, compare_batches
 from .history import curve_record, history_point, restore_curve, restore_schedule, series_key
 from .payment_overview import PaymentOverview
@@ -154,10 +155,14 @@ class RunStore:
                 continue
             sides = []
             for key, (summary, period) in zip(("before", "after"), sources):
-                schedules = (restore_schedule(json.loads(row[key])) for row in active if row[key] is not None)
+                records = [json.loads(row[key]) for row in active if row[key] is not None]
+                schedules = (restore_schedule(record) for record in records)
+                npv = None
+                if (summary.get("market") or {}).get("valuation_source") == "team1":
+                    npv = {record["deal_id"]: record["npv"] for record in records}
                 sides.append(Snapshot(date.fromisoformat(summary[f"report_date_{period}"]), "",
                                       {"cashflows_generated": summary[f"cashflow_rows_{period}"] if offset == 0 else 0},
-                                      {schedule.deal_id: schedule for schedule in schedules}))
+                                      {schedule.deal_id: schedule for schedule in schedules}, npv))
             yield offset, sides[0], sides[1]
             offset += len(active)
 
@@ -219,21 +224,44 @@ class RunStore:
                 "currency": schedule["currency"] if schedule else None, "total": len(rows),
                 "items": rows[offset:end]}
 
+    def _saved_overviews(self, run: dict) -> dict[str, PaymentOverview]:
+        # Never fetch current quotes to rebuild an archived payment breakdown.
+        directory = self.directory / run["id"]
+        grids = {}
+        if run["summary"].get("market"):
+            if (directory / "valuation-curves.json").exists():
+                saved = json.loads((directory / "valuation-curves.json").read_text(encoding="utf-8"))
+                grids = {period: restore_curve(records[0]).buckets for period, records in saved.items()}
+            elif (directory / "curves.json").exists():
+                sources = json.loads((directory / "curves.json").read_text(encoding="utf-8"))
+                for period, source in sources.items():
+                    base = next(c for c in source["curves"] if c["scenario"] == "Baseline")
+                    grids[period] = market_buckets((Decimal(str(p["tenor"])) for p in base["points"]),
+                                                   date.fromisoformat(source["curve_date"]))
+        return {key: PaymentOverview(date.fromisoformat(run["parameters"][f"{key}_date"]), grids.get(key, ()))
+                for key in ("before", "after")}
+
+    def _cached_overview(self, run: dict, period: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT overview FROM payment_overviews WHERE run_id = ?", (run["id"],)).fetchone()
+        if row:
+            result = json.loads(row["overview"])[period]
+            if not run["summary"].get("market") or all("terms" in item for item in result["currencies"]):
+                return result
+        return None
+
     def payment_overview(self, run: dict, period: str, *, save_cache: bool = True) -> dict:
         run_id = run["id"]
-        with self.connect() as db:
-            row = db.execute("SELECT overview FROM payment_overviews WHERE run_id = ?", (run_id,)).fetchone()
-        if row:
-            return json.loads(row["overview"])[period]
+        cached = self._cached_overview(run, period)
+        if cached is not None:
+            return cached
 
         # Legacy runs have schedules but no precomputed overview. Backfill once per run.
         with self.overview_lock:
-            with self.connect() as db:
-                row = db.execute("SELECT overview FROM payment_overviews WHERE run_id = ?", (run_id,)).fetchone()
-            if row:
-                return json.loads(row["overview"])[period]
-            overviews = {key: PaymentOverview(date.fromisoformat(run["parameters"][f"{key}_date"]))
-                         for key in ("before", "after")}
+            cached = self._cached_overview(run, period)
+            if cached is not None:
+                return cached
+            overviews = self._saved_overviews(run)
             last_deal_id = 0
             while True:
                 # Release the read lock before decoding schedules so new runs can persist their batches.
@@ -261,7 +289,8 @@ class RunStore:
     @staticmethod
     def _save_overviews(db, run_id: str, overviews: dict[str, PaymentOverview], currency: str) -> dict:
         result = {key: overview.to_dict(currency) for key, overview in overviews.items()}
-        db.execute("INSERT OR IGNORE INTO payment_overviews (run_id, overview) VALUES (?, ?)",
+        db.execute("INSERT INTO payment_overviews (run_id, overview) VALUES (?, ?) "
+                   "ON CONFLICT(run_id) DO UPDATE SET overview=excluded.overview",
                    (run_id, json.dumps(result)))
         return result
 
@@ -295,16 +324,23 @@ class RunStore:
                                               scenario_version=after.source["scenario_version"])
                 with (directory / "curves.json").open("w", encoding="utf-8") as stream:
                     json.dump({"before": before.source, "after": after.source}, stream, default=str)
-                options["curves"] = {old.id: (old, new) for old, new in zip(before.curves, after.curves)}
+                options["curves"] = {
+                    old.id: (replace(old, method="linear_df"), replace(new, method="linear_df"))
+                    for old, new in zip(before.curves, after.curves, strict=True)
+                }
+                options["market_version"] = after.source["scenario_version"]
                 metadata = {
                     "source_before": {key: before.source[key] for key in ("curve_date", "quote_time")},
                     "source_after": {key: after.source[key] for key in ("curve_date", "quote_time")},
                     "scenario_version": after.source["scenario_version"],
+                    "valuation_source": "team1",
                     "scenarios": {curve.id: curve.name for curve in after.curves},
                 }
                 with self.connect() as db:
                     db.execute("UPDATE runs SET phase = 'calculating' WHERE id = ?", (run_id,))
-            overviews = {key: PaymentOverview(options[f"{key}_date"]) for key in ("before", "after")}
+            baseline = next(iter(options["curves"].values())) if metadata else None
+            overviews = {key: PaymentOverview(options[f"{key}_date"], baseline[i].buckets if baseline else ())
+                         for i, key in enumerate(("before", "after"))}
 
             def save_batch(offset: int, before: Snapshot, after: Snapshot, deals: list[dict]) -> None:
                 self._save_batch(run_id, directory, offset, before, after, deals, save_inputs=not saved_sources)
@@ -348,7 +384,10 @@ class RunStore:
             payments = {}
             for label, snapshot in (("before", before), ("after", after)):
                 schedule = snapshot.schedules.get(deal_id)
-                payments[label] = schedule.to_dict() if schedule else None
+                record = schedule.to_dict() if schedule else None
+                if record is not None and snapshot.npv is not None:
+                    record["npv"] = snapshot.npv[deal_id]
+                payments[label] = record
             records.append((run_id, int(deal_id), json.dumps(deal), json.dumps(payments)))
         with self.connect() as db:
             db.executemany("INSERT INTO deals VALUES (?, ?, ?, ?)", records)

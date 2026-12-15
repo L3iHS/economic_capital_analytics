@@ -25,6 +25,7 @@ class Snapshot:
     portfolio_csv: str
     response: dict
     schedules: dict[str, ScheduleResult]
+    npv: dict[str, dict[str, str]] | None = None
 
 
 def compare_portfolio(
@@ -53,8 +54,9 @@ def compare_batches(
     portfolios: tuple[str, str] | None = None,
     saved_batches: Iterable[tuple[int, Snapshot, Snapshot]] | None = None,
     explain_deals: bool = False,
+    market_version: str | None = None,
 ) -> dict:
-    """Compare batches using baseline-first curve pairs and unrounded portfolio PV."""
+    """Compare batches using baseline-first curve pairs and the snapshot's source of NPV."""
     if after_date <= before_date or batch_size < 1:
         raise ValueError("Expected increasing report dates and a positive batch size")
     market = curves is not None
@@ -66,7 +68,7 @@ def compare_batches(
     else:
         inputs = (_uploaded_batches(portfolios, batch_size) if portfolios is not None else
                   _synthetic_batches(count, seed, before_date, options, batch_size))
-        batches = _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size)
+        batches = _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size, market_version)
     totals = {key: dict.fromkeys(VALUE_FIELDS, Decimal(0)) for key in curves}
     attribution = {key: ScenarioAttribution() for key in curves} if len(curves) > 1 else None
     factors = {}
@@ -93,13 +95,13 @@ def compare_batches(
     return result
 
 
-def _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size):
+def _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size, market_version):
     for offset, before_csv, after_csv in inputs:
         try:
-            before = _calculate_snapshot(before_csv, before_date, calculator_url)
+            before = _calculate_snapshot(before_csv, before_date, calculator_url, market_version)
             if after_csv is None:
                 after_csv = _roll_forward(before, after_date)
-            after = _calculate_snapshot(after_csv, after_date, calculator_url)
+            after = _calculate_snapshot(after_csv, after_date, calculator_url, market_version)
         except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
             end = min(offset + batch_size, count)
             raise ValueError(f"Сделки {offset + 1}–{end}: {error}") from error
@@ -143,20 +145,22 @@ def _compare_snapshots(portfolio_csv: str, before_date: date, after_date: date,
     return before, after
 
 
-def _calculate_snapshot(portfolio_csv: str, report_date: date, calculator_url: str) -> Snapshot:
+def _calculate_snapshot(portfolio_csv: str, report_date: date, calculator_url: str,
+                        market_version: str | None = None) -> Snapshot:
     if not portfolio_csv.partition("\n")[2]:
         # Every deal has matured or paid off. The service requires a nonempty batch.
         return Snapshot(report_date, portfolio_csv, {
             "status": "empty_portfolio", "deals_loaded": 0, "cashflows_generated": 0,
             "errors": 0, "row_errors": 0, "cashflows": [],
-        }, {})
-    response = request_cashflows(portfolio_csv, calculator_url)
+        }, {}, {} if market_version is not None else None)
+    options = {"market": (report_date, market_version)} if market_version is not None else {}
+    response = request_cashflows(portfolio_csv, calculator_url, **options)
     schedules = {}
     for actual_date, schedule in schedules_from_response(portfolio_csv, response):
         if actual_date != report_date:
             raise ValueError(f"Сделка {schedule.deal_id}: дата среза должна быть {report_date}.")
         schedules[schedule.deal_id] = schedule
-    return Snapshot(report_date, portfolio_csv, response, schedules)
+    return Snapshot(report_date, portfolio_csv, response, schedules, response["npv"] if market_version is not None else None)
 
 
 def _roll_forward(before: Snapshot, report_date: date) -> str:
@@ -216,11 +220,15 @@ def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
                  explain_deals: bool = False) -> list[dict]:
     deal_values = []
     base = next(iter(curves))
+    if (before.npv is None) != (after.npv is None):
+        raise ValueError("Нельзя сравнивать срезы с разными источниками NPV.")
     for deal_id in dict.fromkeys((*before.schedules, *after.schedules)):
         initial = before.schedules.get(deal_id)
         rolled = after.schedules.get(deal_id)
         initial_amounts = _payments_by_date(initial)
         rolled_amounts = _payments_by_date(rolled)
+        initial_npv = before.npv[deal_id] if before.npv is not None and initial else None
+        rolled_npv = after.npv[deal_id] if after.npv is not None and rolled else None
         future = {day: amount for day, amount in initial_amounts.items() if day > after.report_date}
         settled = sum((amount for day, amount in initial_amounts.items() if day <= after.report_date), Decimal(0))
         changes = {}
@@ -229,13 +237,19 @@ def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
         with localcontext() as context:
             context.prec = 50
             for scenario, (old, new) in curves.items():
-                recalculated = _discount(rolled_amounts, after.report_date, old, factors)
+                pv_before = (Decimal(initial_npv[scenario]) if initial_npv is not None else
+                             _discount(initial_amounts, before.report_date, old, factors))
+                pv_after = Decimal(rolled_npv[scenario]) if rolled_npv is not None else None
+                recalculated = (pv_after if old is new and pv_after is not None else
+                                _discount(rolled_amounts, after.report_date, old, factors))
+                if pv_after is None:
+                    pv_after = recalculated if old is new else _discount(rolled_amounts, after.report_date, new, factors)
                 values = {
-                    "pv_before": _discount(initial_amounts, before.report_date, old, factors),
+                    "pv_before": pv_before,
                     "pv_remaining_before": _discount(future, before.report_date, old, factors),
                     "pv_remaining_after": _discount(future, after.report_date, old, factors),
                     "pv_recalculated": recalculated,
-                    "pv_after": recalculated if old is new else _discount(rolled_amounts, after.report_date, new, factors),
+                    "pv_after": pv_after,
                     "settled_cash": settled,
                 }
                 for key, value in values.items():

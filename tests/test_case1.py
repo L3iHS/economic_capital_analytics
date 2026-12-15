@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from economic_capital.case1.client import request_cashflows, schedules_from_response
+from economic_capital.valuation.market_curves import SCENARIOS
 from economic_capital.case1.comparison import compare_batches, compare_portfolio
 from economic_capital.case1.synthetic import PortfolioOptions, write_portfolio
 from economic_capital.valuation import DiscountCurve, STANDARD_BUCKETS, present_value
@@ -99,6 +100,8 @@ class Case1Tests(unittest.TestCase):
     def test_detailed_cashflow_requests_respect_calculator_limit(self, urlopen):
         portfolio = "deal_id;currency_id\n" + "".join(f"{i};RUB\n" for i in range(1, 102))
         requested = []
+        report, version = date(2022, 8, 31), "test-v1"
+        reported_version = version
 
         def reply(request, **_):
             content_type = request.get_header("Content-type")
@@ -109,15 +112,26 @@ class Case1Tests(unittest.TestCase):
             rows = csv.DictReader(io.StringIO(file.get_payload(decode=True).decode()), delimiter=";")
             ids = [int(row["deal_id"]) for row in rows]
             requested.append(ids)
-            details = {"results": [{"deal_id": deal_id,
-                                    "cashflow": [{"deal_id": deal_id, "scenario": "Baseline"}]} for deal_id in ids]}
+            details = {"curve_date": report.isoformat(),
+                       "scenario_version": reported_version if len(ids) == 1 else version,
+                       "results": [{
+                           "deal_id": deal_id,
+                           "cashflow": [{"deal_id": deal_id, "scenario": "Baseline"}],
+                           "npv": {name: deal_id if name == "Baseline" else deal_id + 1 for name in SCENARIOS},
+                           "dnpv": dict.fromkeys(SCENARIOS.keys() - {"Baseline"}, 1),
+                       } for deal_id in ids]}
             return io.BytesIO(json.dumps(details).encode())
 
         urlopen.side_effect = reply
-        result = request_cashflows(portfolio, "http://calculator")
+        result = request_cashflows(portfolio, "http://calculator", market=(report, version))
         self.assertEqual([len(batch) for batch in requested], [100, 1])
         self.assertEqual(result["deals_loaded"], 101)
         self.assertEqual([flow["deal_id"] for flow in result["cashflows"]], list(range(1, 102)))
+        self.assertEqual(result["npv"]["101"]["moex-parallel-up"], "102")
+        self.assertEqual(len(result["npv"]), 101)
+        reported_version = "test-v2"
+        with self.assertRaisesRegex(ValueError, "test-v1"):
+            request_cashflows(portfolio, "http://calculator", market=(report, version))
 
     def test_valuation_keeps_signed_cash_and_ignores_repricing_balances(self):
         csv_text, payload = self.deposit_response()

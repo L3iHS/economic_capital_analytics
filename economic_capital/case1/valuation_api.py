@@ -102,8 +102,8 @@ def create_valuation_router(*, calculator_url: str, curve_url: str, curve_timeou
     @router.post(
         "/api/case1/valuation", response_model=ValuationResponse, tags=["Case 1"],
         summary="NPV и dNPV переданного портфеля",
-        description="Сервис запрашивает договорные графики команды 1 и оценивает одни и те же денежные потоки "
-                    "на базовой и стрессовых кривых. Сценарий меняет дисконтирование существующих платежей.",
+        description="Для рыночных кривых сервис возвращает оценки команды 1 по базовому и стрессовым "
+                    "сценариям. В режиме reference графики команды 1 оцениваются по контрольным кривым.",
         responses={
             404: {"description": "На дату оценки нет полного рыночного снимка."},
             413: {"description": "Превышен лимит числа сделок или размера CSV."},
@@ -124,9 +124,11 @@ def create_valuation_router(*, calculator_url: str, curve_url: str, curve_timeou
             curves, source = _reference_source(reference, reference_source)
         else:
             curves, source = _market_source(parameters, curve_url, curve_timeout)
-        schedules, cashflow_count = _calculate_schedules(parameters.portfolio_csv, calculator_url)
+        market = (parameters.report_date, source.scenario_version) if isinstance(source, MarketCurveSource) else None
+        schedules, payload = _calculate_schedules(parameters.portfolio_csv, calculator_url, market)
         try:
-            return value_schedules(schedules, parameters.report_date, curves, source, cashflow_count)
+            return value_schedules(schedules, parameters.report_date, curves, source, payload["cashflows_generated"],
+                                   payload["npv"] if market is not None else None)
         except ArithmeticError as error:
             raise _error(502, "valuation_arithmetic_failure", "Числа в ответе источника выходят за диапазон оценки.") from error
         except ValueError as error:
@@ -160,9 +162,11 @@ def _market_source(parameters: ValuationRequest, curve_url: str, timeout: float
     )
 
 
-def _calculate_schedules(portfolio_csv: str, calculator_url: str) -> tuple[list[ScheduleResult], int]:
+def _calculate_schedules(portfolio_csv: str, calculator_url: str, market: tuple[date, str] | None
+                         ) -> tuple[list[ScheduleResult], dict]:
     try:
-        payload = request_cashflows(portfolio_csv, calculator_url)
+        options = {"market": market} if market is not None else {}
+        payload = request_cashflows(portfolio_csv, calculator_url, **options)
     except (TimeoutError, OSError, HTTPTransportError) as error:
         raise _error(503, "calculator_unavailable", "Не удалось получить ответ калькулятора команды 1.") from error
     except ValueError as error:
@@ -178,19 +182,21 @@ def _calculate_schedules(portfolio_csv: str, calculator_url: str) -> tuple[list[
         raise _error(502, "calculator_response_invalid", str(error)) from error
     except (ArithmeticError, KeyError, TypeError) as error:
         raise _error(502, "calculator_response_invalid", "В ответе калькулятора команды 1 неполные данные.") from error
-    return [schedule for _, schedule in items], payload["cashflows_generated"]
+    return [schedule for _, schedule in items], payload
 
 
 def value_schedules(schedules: Sequence[ScheduleResult], report_date: date, curves: Sequence[DiscountCurve],
-                    curve_source: MarketCurveSource | ReferenceCurveSource, cashflow_count: int) -> ValuationResponse:
-    """Evaluate all scenarios on identical payment schedules at the same report date."""
+                    curve_source: MarketCurveSource | ReferenceCurveSource, cashflow_count: int,
+                    npv: Mapping[str, Mapping[str, str]] | None = None) -> ValuationResponse:
+    """Aggregate case 1 market values or evaluate schedules against local reference curves."""
     baseline = curves[0].id
     with localcontext() as context:
         context.prec = 50
         totals = dict.fromkeys((curve.id for curve in curves), Decimal(0))
         deals = []
         for schedule in sorted(schedules, key=lambda item: int(item.deal_id)):
-            values = {curve.id: present_value(schedule, report_date, curve).total for curve in curves}
+            values = ({curve.id: Decimal(npv[schedule.deal_id][curve.id]) for curve in curves} if npv is not None else
+                      {curve.id: present_value(schedule, report_date, curve).total for curve in curves})
             for key, value in values.items():
                 totals[key] += value
             deals.append(DealValue(deal_id=schedule.deal_id, scenarios=_display(values, baseline)))

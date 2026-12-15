@@ -2,8 +2,9 @@
 
 "bucket" reproduces the workbook: a payment takes the factor of its bucket, i.e.
 it is discounted to the bucket's representative tenor. "exact" discounts to the
-payment's own time, interpolating continuous zero rates linearly between tenors
-and holding them flat beyond the grid.
+payment's own time using linear interpolation of continuous zero rates.
+"linear_df" follows case 1: interpolate discount factors directly. Each method
+holds its interpolated quantity flat beyond the grid.
 """
 from dataclasses import dataclass
 from datetime import date
@@ -15,7 +16,7 @@ from ..cashflows.dates import shift_date, year_fraction
 from ..cashflows.rates import decimal_value
 
 D = Decimal
-METHODS = ("bucket", "exact")
+METHODS = ("bucket", "exact", "linear_df")
 
 
 @dataclass(frozen=True)
@@ -82,17 +83,22 @@ class DiscountCurve:
         with localcontext() as context:
             context.prec = 50
             time = year_fraction(report, when, "ACT/365")
+            if self.method == "linear_df":
+                return self._interpolate(time, self.factors)
             return (-self.zero_rate_at(time) * time).exp()
 
     def zero_rate_at(self, time: Decimal) -> Decimal:
         """Continuous zero rate, linear between representative tenors, flat outside them."""
-        tenors, rates = [b.tenor for b in self.buckets], self.zero_rates()
+        return self._interpolate(time, self.zero_rates())
+
+    def _interpolate(self, time: Decimal, values: tuple[Decimal, ...]) -> Decimal:
+        tenors = [bucket.tenor for bucket in self.buckets]
         if time <= tenors[0]:
-            return rates[0]
-        for (t0, r0), (t1, r1) in zip(zip(tenors, rates), zip(tenors[1:], rates[1:])):
+            return values[0]
+        for (t0, r0), (t1, r1) in zip(zip(tenors, values), zip(tenors[1:], values[1:])):
             if time <= t1:
                 return r0 + (r1 - r0) * (time - t0) / (t1 - t0)
-        return rates[-1]
+        return values[-1]
 
     def with_method(self, id: str, name: str, method: str, description: str = "") -> "DiscountCurve":
         return DiscountCurve(id, name, self.buckets, self.factors, description, method)

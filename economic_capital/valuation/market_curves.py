@@ -1,4 +1,5 @@
 """Load a complete MOEX snapshot from the yield-curves service."""
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, time
 from decimal import Decimal
@@ -13,12 +14,6 @@ from ..cashflows.rates import decimal_value
 from .curves import Bucket, DiscountCurve
 
 
-MARKET_BUCKETS = tuple(Bucket(label, Decimal(tenor)) for label, tenor in (
-    ("1d", "0.002740"), ("1m", "0.083333"), ("3m", "0.25"), ("6m", "0.5"), ("9m", "0.75"),
-    ("1y", "1"), ("1.5y", "1.5"), ("2y", "2"), ("3y", "3"), ("4y", "4"), ("5y", "5"),
-    ("6y", "6"), ("7y", "7"), ("8y", "8"), ("9y", "9"), ("10y", "10"),
-    ("15y", "15"), ("20y", "20"), ("30y", "30"),
-))
 SCENARIOS = {
     "Baseline": ("moex-base", "Базовая MOEX", "Базовая кривая бескупонной доходности MOEX."),
     "Parallel_Up": ("moex-parallel-up", "Параллельно вверх", "Параллельный рост ставок."),
@@ -44,6 +39,49 @@ class MarketDataError(RuntimeError):
 class MarketSnapshot:
     curves: tuple[DiscountCurve, ...]
     source: dict
+
+    def preview(self) -> dict:
+        day = date.fromisoformat(self.source["curve_date"])
+        rates = {
+            SCENARIOS[row["scenario"]][0]: {Decimal(str(p["tenor"])): str(p["yield_rate"]) for p in row["points"]}
+            for row in self.source["curves"]
+        }
+        return {
+            "date": day.isoformat(), "quote_time": self.source["quote_time"],
+            "terms": [{"label": b.label, "end": b.end(day).isoformat()} for b in self.curves[0].buckets],
+            "curves": [
+                {"id": curve.id, "name": curve.name,
+                 "rates": [rates[curve.id][b.tenor] for b in curve.buckets],
+                 "factors": [str(f) for f in curve.factors]}
+                for curve in self.curves
+            ],
+        }
+
+
+def _market_bucket(tenor: Decimal) -> Bucket:
+    # The API expresses maturities in years to six decimal places. Preserve the
+    # exact node for interpolation, use calendar months for month-end payments.
+    if not 0 < tenor <= 30 or round(tenor * 365) < 1:
+        raise ValueError("Market tenor outside supported horizon")
+    months = round(tenor * 12)
+    if months and abs(tenor - Decimal(months) / 12) <= Decimal("0.0000005"):
+        if months % 12 == 0:
+            label = f"{months // 12}y"
+        elif months >= 12 and months % 6 == 0:
+            label = f"{months // 12}.5y"
+        else:
+            label = f"{months}m"
+    else:
+        label = f"{round(tenor * 365)}d"
+    return Bucket(label, tenor)
+
+
+def market_buckets(tenors: Iterable[Decimal], requested: date) -> tuple[Bucket, ...]:
+    buckets = tuple(_market_bucket(t) for t in sorted(tenors))
+    ends = [bucket.end(requested) for bucket in buckets]
+    if len(ends) < 2 or any(a >= b for a, b in zip(ends, ends[1:])):
+        raise ValueError("Expected distinct increasing maturity dates")
+    return buckets
 
 
 def _parse_snapshot(history: dict, requested: date) -> MarketSnapshot:
@@ -72,7 +110,7 @@ def _parse_snapshot(history: dict, requested: date) -> MarketSnapshot:
         raise ValueError("Missing stress calibration version")
 
     curves = []
-    target_tenors = {bucket.tenor for bucket in MARKET_BUCKETS}
+    buckets = ()
     for name, (curve_id, label, description) in SCENARIOS.items():
         points = by_scenario[name]["points"]
         by_tenor = {}
@@ -86,10 +124,12 @@ def _parse_snapshot(history: dict, requested: date) -> MarketSnapshot:
             if any(not isinstance(point[flag], bool) for flag in ("is_interpolated", "is_extrapolated")):
                 raise ValueError("Expected market point flags")
             by_tenor[tenor] = decimal_value(point["discount_factor"], "market discount factor")
-        if by_tenor.keys() != target_tenors:
-            raise ValueError("Unexpected market tenor grid")
-        factors = tuple(by_tenor[bucket.tenor] for bucket in MARKET_BUCKETS)
-        curves.append(DiscountCurve(curve_id, label, MARKET_BUCKETS, factors, description, "exact"))
+        if name == "Baseline":
+            buckets = market_buckets(by_tenor, requested)
+        elif by_tenor.keys() != {bucket.tenor for bucket in buckets}:
+            raise ValueError("Stress grid differs from baseline")
+        factors = tuple(by_tenor[bucket.tenor] for bucket in buckets)
+        curves.append(DiscountCurve(curve_id, label, buckets, factors, description, "exact"))
 
     return MarketSnapshot(tuple(curves), {
         "curve_date": day,
@@ -100,8 +140,10 @@ def _parse_snapshot(history: dict, requested: date) -> MarketSnapshot:
 
 
 def load_market_snapshot(base_url: str, requested: date, *, timeout: float,
-                         scenario_version: str | None = None) -> MarketSnapshot:
+                         scenario_version: str | None = None, load_missing: bool = True) -> MarketSnapshot:
     params = {"date": requested.isoformat()}
+    if not load_missing:
+        params["load_missing"] = "false"
     if scenario_version is not None:
         params["scenario_version"] = scenario_version
     query = urlencode(params)
@@ -111,6 +153,8 @@ def load_market_snapshot(base_url: str, requested: date, *, timeout: float,
             history = json.load(response, parse_float=Decimal)
     except HTTPError as error:
         error.close()
+        if error.code == 404 and not load_missing:
+            raise MarketSnapshotUnavailable(f"На {requested} нет полного снимка кривых MOEX.") from error
         if error.code == 504:
             raise MarketDataError("Сервис кривых не дождался завершения загрузки.", 504) from error
         if error.code == 503:

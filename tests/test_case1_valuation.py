@@ -92,15 +92,16 @@ class PortfolioValuationTests(unittest.TestCase):
 
     def test_market_and_reference_are_explicit(self):
         portfolio = make_csv(DEAL)
-        with patch("economic_capital.case1.valuation_api.request_cashflows", return_value=self.payload) as calculator, \
+        market_payload = {**self.payload, "npv": {"1": {"moex-base": "9999.52", "moex-up": "9166.21"}}}
+        with patch("economic_capital.case1.valuation_api.request_cashflows", return_value=market_payload) as calculator, \
              patch("economic_capital.case1.valuation_api.load_market_snapshot", return_value=self.snapshot) as curves:
             result = self.endpoint(self.request(report_date=REPORT, portfolio_csv=portfolio, scenario_version="test-v1"))
-            calculator.assert_called_once_with(portfolio, "http://team1")
+            calculator.assert_called_once_with(portfolio, "http://team1", market=(REPORT, "test-v1"))
             curves.assert_called_once_with("http://team2", REPORT, timeout=10, scenario_version="test-v1")
             self.assertEqual(result.curve_source.scenario_version, "test-v1")
-            self.assertEqual(result.portfolio.scenarios["moex-base"].npv, "10000.00")
+            self.assertEqual(result.portfolio.scenarios["moex-base"].npv, "9999.52")
             self.assertEqual(result.portfolio.scenarios["moex-base"].dnpv, "0.00")
-            self.assertEqual(result.deals[0].scenarios["moex-up"].dnpv, "-833.33")
+            self.assertEqual(result.deals[0].scenarios["moex-up"].dnpv, "-833.31")
             curves.reset_mock()
             result = self.endpoint(self.request(report_date=REPORT, portfolio_csv=portfolio, valuation="reference"))
             self.assertEqual(result.curve_source.reference_date, date(2022, 8, 31))

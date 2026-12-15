@@ -80,3 +80,50 @@ class PaymentOverviewTests(unittest.TestCase):
             self.assertTrue(closed["closed"])
             self.assertEqual(closed["items"], [])
             self.assertIsNone(store.deal_payments("another-run", 1, "before", 0, 50))
+
+    def test_provider_boundaries_are_inclusive_and_never_lose_tail_or_mix_currencies(self):
+        from economic_capital.case1.payment_overview import PaymentOverview
+        from economic_capital.valuation.market_curves import market_buckets
+        report = date(2024, 1, 31)
+        grid = market_buckets(map(Decimal, ("0.002740", "0.008219", "0.019178", "0.083333", "0.25")), report)
+        overview = PaymentOverview(report, grid)
+        for day in (1, 2, 3, 7, 8, 29):
+            overview.add("RUB", date(2024, 2, day), Decimal("0.09"), Decimal("0.01"))
+        overview.add("RUB", date(2024, 5, 1), Decimal("-0.01"), Decimal(0))
+        overview.add("USD", date(2024, 4, 30), Decimal("1.11"), Decimal(0))
+        rub, usd = overview.to_dict("RUB")["currencies"]
+        self.assertEqual([row["payment_count"] for row in rub["terms"]], [1, 2, 1, 2, 0, 1])
+        self.assertEqual([row["cashflow"] for row in rub["terms"]], ["0.10", "0.20", "0.10", "0.20", "0", "-0.01"])
+        self.assertIsNone(rub["terms"][-1]["end"])
+        self.assertEqual(usd["terms"][-1]["end"], "2024-04-30")
+        self.assertEqual(usd["terms"][-1]["cashflow"], "1.11")
+
+    def test_old_monthly_cache_uses_archived_grid_per_date_without_requesting_new_curves(self):
+        dates = {"before": "2022-08-31", "after": "2022-09-30"}
+        sources = {
+            period: {"curve_date": day, "curves": [{"scenario": "Baseline", "points": [
+                {"tenor": "0.083333"}, {"tenor": "0.008219" if period == "before" else "0.019178"},
+            ]}]} for period, day in dates.items()
+        }
+        payments = {
+            period: {"currency": "RUB", "payments": [{"date": day, "principal": "10", "interest": "0.13"}]}
+            for period, day in (("before", "2022-09-04"), ("after", "2022-10-04"))
+        }
+        old = {period: {"currencies": [{"currency": "RUB"}]} for period in dates}
+        with TemporaryDirectory() as directory, patch("economic_capital.case1.runs.load_market_snapshot") as provider:
+            store = RunStore(Path(directory))
+            run_id = store.start({f"{period}_date": day for period, day in dates.items()})
+            folder = Path(directory) / run_id
+            folder.mkdir()
+            (folder / "curves.json").write_text(json.dumps(sources), encoding="utf-8")
+            with store.connect() as db:
+                db.execute("UPDATE runs SET status='completed', summary=? WHERE id=?",
+                           (json.dumps({"currency": "RUB", "market": {"valuation_source": "team1"}}), run_id))
+                db.execute("INSERT INTO deals VALUES(?,?,?,?)", (run_id, 1, "{}", json.dumps(payments)))
+                db.execute("INSERT INTO payment_overviews VALUES (?,?)", (run_id, json.dumps(old)))
+            run = store.get(run_id)
+            before = store.payment_overview(run, "before")["currencies"][0]["terms"]
+            after = store.payment_overview(run, "after")["currencies"][0]["terms"]
+            self.assertEqual((before[0]["label"], before[1]["cashflow"]), ("3d", "10.13"))
+            self.assertEqual((after[0]["label"], after[0]["cashflow"]), ("7d", "10.13"))
+            provider.assert_not_called()

@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Path as ApiPath, Query, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 
 from .assistant_api import Assistant, Provider, create_assistant_router
@@ -100,6 +101,10 @@ def create_app() -> FastAPI:
     url = urlsplit(curve_url)
     if url.scheme not in ("http", "https") or not url.hostname or url.query or url.fragment:
         raise ValueError("ECON_CAP_CURVE_API_URL must be an HTTP(S) base URL")
+    monitor = os.environ.get("ECON_CAP_CURVE_DASHBOARD_URL", "http://153.76.117.71/")
+    target = urlsplit(monitor)
+    if target.scheme not in ("http", "https") or not target.hostname or target.username or target.password:
+        raise ValueError("ECON_CAP_CURVE_DASHBOARD_URL must be a public HTTP(S) URL")
     curve_timeout = float(os.environ.get("ECON_CAP_CURVE_TIMEOUT_SECONDS", "390"))
     if batch_size < 1:
         raise ValueError("CASE1_BATCH_SIZE must be positive")
@@ -144,6 +149,35 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     def health():
         return {"status": "ok"}
+
+    @app.get("/api/curves/dashboard")
+    def curve_dashboard():
+        return RedirectResponse(monitor, headers={"Referrer-Policy": "no-referrer"})
+
+    @app.get("/api/curves/preview")
+    def curve_preview(response: Response,
+                      before_date: date | None = Query(None, le=LAST_REPORT_DATE),
+                      after_date: date | None = Query(None, le=LAST_REPORT_DATE)):
+        if not (before_date or after_date):
+            raise HTTPException(422, "Выберите хотя бы одну отчётную дату.")
+        if before_date and after_date and before_date >= after_date:
+            raise HTTPException(422, "Вторая дата должна быть позже первой.")
+        response.headers["Cache-Control"] = "no-store"
+        # Match the run's selection order without triggering ingestion on the provider.
+        version = None
+        previews = []
+        try:
+            for day in (after_date, before_date):
+                if day:
+                    snapshot = load_market_snapshot(curve_url, day, timeout=min(10, curve_timeout),
+                                                    scenario_version=version, load_missing=False)
+                    version = snapshot.source["scenario_version"]
+                    previews.append(snapshot.preview())
+        except MarketSnapshotUnavailable as error:
+            raise HTTPException(404, str(error)) from error
+        except MarketDataError as error:
+            raise HTTPException(error.status, str(error)) from error
+        return {"snapshots": previews[::-1]}
 
     @app.get("/api/deals/sensitivity/moex")
     def market_sensitivity():
@@ -226,7 +260,7 @@ def create_app() -> FastAPI:
         if not profile or profile != after["parameters"].get("portfolio_id"):
             raise HTTPException(422, "Выберите срезы одного портфеля.")
         if not series or series != after["summary"].get("history_series"):
-            raise HTTPException(422, "Для сравнения нужна одинаковая версия сценариев дисконтирования.")
+            raise HTTPException(422, "Для сравнения выберите две даты из одной серии расчётов.")
         before_date, after_date = (
             date.fromisoformat(run["summary"][f"report_date_{ref.period}"])
             for run, ref in ((before, first), (after, second))

@@ -7,12 +7,19 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from economic_capital.valuation.curves import Bucket
 from economic_capital.valuation.market_curves import (
-    MARKET_BUCKETS, MarketDataError, MarketSnapshotUnavailable, load_market_snapshot,
+    MarketDataError, MarketSnapshotUnavailable, load_market_snapshot,
 )
 from economic_capital.valuation.sensitivity import analyse_market
 
 
+MARKET_BUCKETS = tuple(Bucket(label, Decimal(tenor)) for label, tenor in (
+    ("1d", "0.002740"), ("1m", "0.083333"), ("3m", "0.25"), ("6m", "0.5"), ("9m", "0.75"),
+    ("1y", "1"), ("1.5y", "1.5"), ("2y", "2"), ("3y", "3"), ("4y", "4"), ("5y", "5"),
+    ("6y", "6"), ("7y", "7"), ("8y", "8"), ("9y", "9"), ("10y", "10"),
+    ("15y", "15"), ("20y", "20"), ("30y", "30"),
+))
 REPORT = date(2022, 8, 31)
 REFERENCE = Path(__file__).parent / "fixtures" / "reference_ann.json"
 SCENARIO_RATES = {
@@ -94,3 +101,34 @@ class MarketCurvesTests(unittest.TestCase):
         mixed["snapshots"][0]["curves"][0]["scenario_version"] = "another_calibration"
         with self.assertRaises(MarketDataError):
             load(mixed)
+
+    def test_dynamic_grid_orders_original_factors_and_maps_calendar_terms(self):
+        payload = history()
+        for curve in payload["snapshots"][0]["curves"]:
+            source = curve["points"][-1]
+            curve["points"] = [
+                dict(source, tenor=t, discount_factor=f, yield_rate=r) for t, f, r in (
+                    ("0.250000", "0.95", "0.15"), ("0.008219", "0.998", "0.12"),
+                    ("0.002740", "0.999", "0.11"), ("0.019178", "0.997", "0.13"),
+                    ("0.083333", "0.99", "0.14"), ("1.5", "0.89", "0.16"),
+                )
+            ]
+        snapshot = load(payload)
+        base = snapshot.curves[0]
+        self.assertEqual([b.label for b in base.buckets], ["1d", "3d", "7d", "1m", "3m", "1.5y"])
+        self.assertEqual(base.buckets[1].tenor, Decimal("0.008219"))
+        self.assertEqual(base.bucket_index(REPORT, date(2022, 9, 3)), 1)
+        self.assertEqual(base.bucket_index(REPORT, date(2022, 9, 4)), 2)
+        preview = snapshot.preview()
+        self.assertEqual(preview["terms"][3]["end"], "2022-09-30")
+        self.assertEqual(preview["terms"][-1]["end"], "2024-02-29")
+        self.assertEqual(preview["curves"][0]["rates"][1], "0.12")
+        self.assertEqual(preview["curves"][0]["factors"][1], "0.998")
+
+    def test_invalid_or_ambiguous_grid_rejected_even_when_all_scenarios_match(self):
+        for tenor in ("0", "-1", "NaN", "0.002740", "0.002741", "0.082192"):
+            with self.subTest(tenor=tenor), self.assertRaises(MarketDataError):
+                payload = history()
+                for curve in payload["snapshots"][0]["curves"]:
+                    curve["points"].append(dict(curve["points"][0], tenor=tenor))
+                load(payload)

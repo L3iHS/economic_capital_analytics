@@ -1,4 +1,4 @@
-"""Send portfolio CSV to case 1 and adapt returned payments for valuation."""
+"""Send portfolio CSV to case 1 and validate returned payments and valuations."""
 import csv
 from datetime import date, datetime
 from decimal import Decimal
@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ..cashflows.models import Payment, ScheduleResult
 from ..cashflows.rates import decimal_value
+from ..valuation.market_curves import SCENARIOS
 from .synthetic import INPUT_DATE_FORMAT
 
 
@@ -21,7 +22,8 @@ _NON_PAYMENT_TYPES = frozenset(("repricing", "sub_repricing", "time_bucket_end")
 _CASHFLOW_BATCH_LIMIT = 100
 
 
-def request_cashflows(portfolio_csv: str, base_url: str, *, timeout: float = 120) -> dict:
+def request_cashflows(portfolio_csv: str, base_url: str, *, timeout: float = 120,
+                      market: tuple[date, str] | None = None) -> dict:
     url = urlsplit(base_url)
     if url.scheme not in ("http", "https") or not url.hostname or url.query or url.fragment:
         raise ValueError("Expected an HTTP(S) base URL for the case 1 calculator")
@@ -29,15 +31,19 @@ def request_cashflows(portfolio_csv: str, base_url: str, *, timeout: float = 120
     batches = _cashflow_batches(portfolio_csv)
     first = next(batches)
     if first == portfolio_csv:
-        return _request_batch(first, endpoint, timeout)
+        return _request_batch(first, endpoint, timeout, market)
 
     flows = []
     count = 0
+    npv = {}
     for batch in chain((first,), batches):
         deals = _portfolio_deals(batch)
-        flows.extend(_validated_cashflows(deals, _request_batch(batch, endpoint, timeout)))
+        result = _request_batch(batch, endpoint, timeout, market)
+        flows.extend(_validated_cashflows(deals, result))
+        if market is not None:
+            npv.update(result["npv"])
         count += len(deals)
-    return _cashflow_payload(count, flows)
+    return _cashflow_payload(count, flows) | (_market_values(market, npv) if market is not None else {})
 
 
 def _cashflow_batches(portfolio_csv: str):
@@ -55,7 +61,7 @@ def _cashflow_batches(portfolio_csv: str):
         yield batch.getvalue()
 
 
-def _request_batch(portfolio_csv: str, endpoint: str, timeout: float) -> dict:
+def _request_batch(portfolio_csv: str, endpoint: str, timeout: float, market: tuple[date, str] | None) -> dict:
     boundary = uuid4().hex
     header = (
         f"--{boundary}\r\n"
@@ -72,10 +78,12 @@ def _request_batch(portfolio_csv: str, endpoint: str, timeout: float) -> dict:
     )
     try:
         with urlopen(request, timeout=timeout) as response:
-            payload = json.load(response)
+            payload = json.load(response, parse_float=str if market is not None else None)
             if not isinstance(payload, dict):
                 raise ValueError("Calculator response must be a JSON object")
-            return payload if "status" in payload else _normalize_details(_portfolio_deals(portfolio_csv), payload)
+            if market is None and "status" in payload:
+                return payload
+            return _normalize_details(_portfolio_deals(portfolio_csv), payload, market)
     except HTTPError as error:
         with error:
             detail = error.read(4096).decode("utf-8", errors="replace").strip()
@@ -100,7 +108,24 @@ def _cashflow_payload(count: int, flows: list) -> dict:
             "errors": 0, "row_errors": 0, "cashflows": flows}
 
 
-def _normalize_details(deals: dict[int, dict], payload: dict) -> dict:
+def _market_values(market: tuple[date, str], npv: dict[str, dict[str, str]]) -> dict:
+    report, version = market
+    return {"curve_date": report.isoformat(), "scenario_version": version, "npv": npv}
+
+
+def _deal_npv(deal_id: int, result: dict) -> dict[str, str]:
+    npv, dnpv = result.get("npv"), result.get("dnpv")
+    if (not isinstance(npv, dict) or npv.keys() != SCENARIOS.keys()
+            or not isinstance(dnpv, dict) or dnpv.keys() != SCENARIOS.keys() - {"Baseline"}):
+        raise ValueError(f"Команда 1 вернула неполные NPV/dNPV для сделки {deal_id}.")
+    values = {scenario: decimal_value(value, "NPV") for scenario, value in npv.items()}
+    if any(decimal_value(change, "dNPV") != values[scenario] - values["Baseline"]
+           for scenario, change in dnpv.items()):
+        raise ValueError(f"NPV и dNPV команды 1 не сходятся для сделки {deal_id}.")
+    return {SCENARIOS[scenario][0]: str(value) for scenario, value in values.items()}
+
+
+def _normalize_details(deals: dict[int, dict], payload: dict, market: tuple[date, str] | None) -> dict:
     errors = payload.get("errors", [])
     error_count = payload.get("deals_errors", 0)
     if not isinstance(errors, list) or type(error_count) is not int or error_count < 0:
@@ -112,9 +137,14 @@ def _normalize_details(deals: dict[int, dict], payload: dict) -> dict:
     count = payload.get("deals_loaded", len(deals))
     if not isinstance(results, list) or type(count) is not int or count != len(deals):
         raise ValueError("Calculator batch counts do not match the portfolio or response")
+    if market is not None:
+        report, version = market
+        if payload.get("curve_date") != report.isoformat() or payload.get("scenario_version") != version:
+            raise ValueError(f"Команда 1 не подтвердила кривые на {report} с версией стрессов {version}.")
 
     seen = set()
     flows = []
+    npv = {}
     for result in results:
         if not isinstance(result, dict):
             raise ValueError("Calculator returned an invalid deal result")
@@ -122,6 +152,8 @@ def _normalize_details(deals: dict[int, dict], payload: dict) -> dict:
         if type(deal_id) is not int or deal_id not in deals or deal_id in seen:
             raise ValueError(f"Unexpected or duplicate deal ID in response: {deal_id}")
         seen.add(deal_id)
+        if market is not None:
+            npv[str(deal_id)] = _deal_npv(deal_id, result)
         deal_flows = result.get("cashflow")
         if not isinstance(deal_flows, list) or not deal_flows:
             raise ValueError(f"Calculator did not return cash flows for deal {deal_id}")
@@ -133,7 +165,7 @@ def _normalize_details(deals: dict[int, dict], payload: dict) -> dict:
         flows.extend(deal_flows)
     if seen != deals.keys():
         raise ValueError("Calculator batch counts do not match the portfolio or response")
-    return _cashflow_payload(len(seen), flows)
+    return _cashflow_payload(len(seen), flows) | (_market_values(market, npv) if market is not None else {})
 
 
 def _validated_cashflows(deals: dict[int, dict], payload: dict) -> list:

@@ -29,6 +29,7 @@ services:
       ECON_CAP_ASSISTANT_API_KEY: ${ECON_CAP_ASSISTANT_API_KEY:-}
       ECON_CAP_ASSISTANT_TIMEOUT_SECONDS: ${ECON_CAP_ASSISTANT_TIMEOUT_SECONDS:-40}
       ECON_CAP_CURVE_API_URL: ${ECON_CAP_CURVE_API_URL:-http://curves:8000}
+      ECON_CAP_CURVE_DASHBOARD_URL: ${ECON_CAP_CURVE_DASHBOARD_URL:-http://153.76.117.71/}
     volumes:
       - case1_runs:/data
     healthcheck:
@@ -42,9 +43,9 @@ services:
       context: .
       dockerfile: docker/Dockerfile.team1
       additional_contexts:
-        team1: "https://github.com/PanfilovaLisa/Economy_Calculator_Analytics.git#fedb0f4082b4e6bc078938a892ec50a8e33a00dc:backend"
+        team1: "https://github.com/PanfilovaLisa/Economy_Calculator_Analytics.git#625b0f5f54bed731a5a5882f9c996aa34c4c764d:backend"
     environment:
-      DSN: unused
+      CURVE_SERVICE_URL: ${ECON_CAP_CURVE_API_URL:-http://curves:8000}
     tmpfs:
       - /srv/history:size=256m
 

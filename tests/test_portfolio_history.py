@@ -11,6 +11,7 @@ from unittest.mock import patch
 from economic_capital.case1.dnpv_analysis import saved_direct
 from economic_capital.case1.runs import RunStore
 from economic_capital.valuation import DiscountCurve
+from economic_capital.valuation.market_curves import MarketSnapshot
 from tests.test_case1_valuation import DEAL, make_csv
 
 
@@ -38,6 +39,43 @@ def calculate_cashflows(contents, _url):
 
 
 class PortfolioHistoryTests(unittest.TestCase):
+
+    def test_market_history_preserves_team1_valuations_and_reconciles_factors(self):
+        curves = (DiscountCurve.flat("base", "Base", Decimal("0.10")),
+                  DiscountCurve.flat("stress", "Stress", Decimal("0.20")))
+        values = {MAY: {"base": "93.21", "stress": "84.10"}, JUNE: {"base": "112.20", "stress": "103.80"}}
+
+        def calculator(contents, _url, *, market):
+            day, version = market
+            self.assertEqual(version, "fixture-v1")
+            return {**calculate_cashflows(contents, _url), "npv": {"1": values[day]}}
+
+        def market_snapshot(_url, day, **_options):
+            return MarketSnapshot(curves, {"curve_date": day.isoformat(), "quote_time": "19:00:00",
+                                           "scenario_version": "fixture-v1"})
+
+        with TemporaryDirectory() as directory:
+            store = RunStore(Path(directory))
+            run_id = store.start({"input": "uploaded", "valuation": "team2", "portfolio_id": "demo"})
+            with patch("economic_capital.case1.runs.load_market_snapshot", side_effect=market_snapshot), \
+                 patch("economic_capital.case1.comparison.request_cashflows", side_effect=calculator):
+                store.calculate(run_id, valuation="team2", portfolio_id="demo", curve_url="http://team2",
+                                before_date=MAY, after_date=JUNE, count=1, seed=42, discount_rate=Decimal("0.10"),
+                                calculator_url="http://calculator", batch_size=1,
+                                portfolios=(portfolio(MAY, 100), portfolio(JUNE, 120)))
+            run = store.get(run_id)
+            self.assertEqual(run["status"], "completed", run["error"])
+            self.assertEqual(run["summary"]["portfolio"]["pv_before"], "93.21")
+            self.assertEqual(run["summary"]["portfolio"]["pv_after"], "112.20")
+            self.assertEqual(run["summary"]["dnpv"]["stress"]["delta"], "0.71")
+            self.assertEqual(store.snapshot_curves(run_id, "before")["base"].method, "linear_df")
+            series, = store.portfolio_history("demo")
+            result = saved_direct(store, series, 0, 1, "stress", details=True)
+            self.assertEqual((result["dnpv_before"], result["dnpv_after"]), ("-9.11", "-8.40"))
+            self.assertEqual(result["deals"][0]["delta"], "0.71")
+            self.assertEqual(sum(map(Decimal, result["contributions"].values())) + Decimal(result["rounding"]),
+                             Decimal("0.71"))
+
     @patch("economic_capital.case1.comparison.request_cashflows", side_effect=calculate_cashflows)
     def test_history_uses_latest_upload_per_date_and_replays_versions(self, calculator):
         curves = (DiscountCurve.flat("base", "Base", Decimal("0.10")),

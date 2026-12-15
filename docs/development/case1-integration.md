@@ -1,6 +1,6 @@
 # Синтетические сделки для калькулятора команды 1
 
-Кейс 3 генерирует параметры портфеля и передаёт их в `POST /calculate` команды 1. Адаптер `economic_capital.case1.client` запрашивает `include_cashflow=true`, извлекает платежи из `results[].cashflow` и передаёт их модулю дисконтирования. Для локальной версии калькулятора сохранена поддержка ответа с общим массивом `cashflows`.
+Кейс 3 отправляет параметры портфеля в `POST /calculate` команды 1 с `include_cashflow=true`. В режиме MOEX адаптер принимает `results[].npv` и `results[].dnpv` вместе с платежами из `results[].cashflow`. Ответы проверяются по списку сделок, дате и версии стрессов. Для плоской и контрольной кривых используются платежи из ответа, включая старый формат с общим массивом `cashflows`.
 
 ## Дашборд в Docker
 
@@ -22,17 +22,17 @@ API обрабатывает один запуск за раз. Лимит фо�
 
 ## Запуск
 
-Для локального расчёта проверьте версию Go и запустите [реализацию команды 1](https://github.com/PanfilovaLisa/Economy_Calculator_Analytics/tree/fedb0f4082b4e6bc078938a892ec50a8e33a00dc). Контракт проверен на коммите `fedb0f4` ветки `develop` с Go 1.27.1.
+Для локального расчёта проверьте версию Go и запустите [реализацию команды 1](https://github.com/PanfilovaLisa/Economy_Calculator_Analytics/tree/625b0f5f54bed731a5a5882f9c996aa34c4c764d) с Go 1.27.1.
 
 ```sh
 git clone https://github.com/PanfilovaLisa/Economy_Calculator_Analytics.git
 cd Economy_Calculator_Analytics
-git switch --detach fedb0f4082b4e6bc078938a892ec50a8e33a00dc
+git switch --detach 625b0f5f54bed731a5a5882f9c996aa34c4c764d
 cd backend
-DSN=unused go run ./cmd
+go run ./cmd
 ```
 
-На этом коммите требуется непустая переменная `DSN`. Обработчик `/calculate` работает без подключения к БД. Для размещённого экземпляра укажите его базовый URL в `--calculator-url`.
+Для расчёта по MOEX перед запуском задайте `CURVE_SERVICE_URL` с базовым URL сервиса команды 2. Для размещённого калькулятора укажите его базовый URL в `--calculator-url`.
 
 В другом терминале из корня кейса 3, с Python 3.11+:
 
