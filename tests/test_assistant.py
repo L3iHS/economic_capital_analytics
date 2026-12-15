@@ -137,33 +137,84 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual([item["label"] for item in pv["sources"]], ["Изменение PV"])
         self.assertIn("70,00 RUB", pv["answer"])
 
-    def test_routerai_speed_setting_and_safe_model_intents(self):
+    def test_conversation_uses_model_without_sending_the_portfolio(self):
         import asyncio
         import httpx
         from economic_capital.assistant_api import Assistant, Provider
         from economic_capital.assistant_contract import Question
-        body = Question(context=self.ctx, messages=[{"role": "user", "content": "Расскажи о своих функциях"}])
+        turns = [{"role": "user", "content": "Как изменился dNPV?"},
+                 {"role": "assistant", "content": "test-A, изменение -30,00 RUB."}]
         def run(model, payload, url="https://routerai.ru/api/v1"):
+            body = Question(context=self.ctx, messages=turns[-9:])
             service = Assistant(Provider(url, model, key="test-only"))
             outgoing = []
             def transport(request):
                 outgoing.append(json.loads(request.content))
                 return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload)}}]})
             client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-            with patch("economic_capital.assistant_api.httpx.AsyncClient", return_value=client):
+            with patch("economic_capital.assistant_api.httpx.AsyncClient", return_value=client), \
+                 patch("economic_capital.assistant_api.screen_evidence", side_effect=AssertionError):
                 reply = asyncio.run(service.answer(self.store, body))
             return reply, outgoing[0]
         model = "qwen/qwen3.7-flash@provider=alibaba&allow_fallbacks=false"
-        reply, payload = run(model, {"intent": "help"})
-        self.assertIn("помощник", reply.answer.lower())
-        self.assertEqual(payload["reasoning"], {"enabled": False})
-        reply, payload = run("other-model", {"intent": "clarify"})
+        for prompt, response in (("привет брат", "Привет!"), ("что ты умеешь?", "Могу объяснить график."),
+                                 ("брат?", "На связи."), ("ало", "Я здесь, слушаю.")):
+            turns.append({"role": "user", "content": prompt})
+            reply, payload = run(model, {"answer": response})
+            self.assertEqual((reply.mode, reply.answer, reply.sources), ("model", response, []))
+            self.assertEqual(payload["reasoning"], {"enabled": False})
+            content = json.loads(payload["messages"][-1]["content"])
+            self.assertEqual(content["question"], prompt)
+            self.assertNotIn("evidence", content)
+            self.assertNotIn("test-A", str(content))
+            self.assertEqual([m["text"] for m in content["dialogue"]], [t["content"] for t in turns[2:-1]])
+            turns.append({"role": "assistant", "content": response})
+        turns.append({"role": "user", "content": "что ты умеешь?"})
+        reply, payload = run("other-model", {"intent": "lookup"})
         self.assertNotIn("reasoning", payload)
-        self.assertFalse(reply.sources)
-        reply, payload = run(model, {"intent": "help", "answer": "9999 RUB"}, "http://localhost:9876/v1")
-        self.assertNotIn("reasoning", payload)
-        self.assertNotIn("9999", reply.answer)
-        self.assertFalse(reply.sources)
+        self.assertEqual(reply.mode, "local")
+        for invalid in ({"answer": "9999 RUB"}, {"answer": "https://example.org"},
+                        {"answer": "Подмена", "sources": ["S1"]}, {"intent": "help", "answer": "9999 RUB"}):
+            reply, payload = run(model, invalid, "http://localhost:9876/v1")
+            self.assertNotIn("reasoning", payload)
+            self.assertEqual(reply.mode, "local")
+            self.assertNotIn(invalid["answer"], reply.answer)
+            self.assertFalse(reply.sources)
+
+    def test_lookup_switches_context_once_and_keeps_citation_checks(self):
+        import asyncio
+        from economic_capital.assistant_api import Assistant, Provider, parse_answer
+        from economic_capital.assistant_contract import Question
+        service = Assistant(Provider("http://127.0.0.1/v1", "test-only"))
+        body = Question(context=self.ctx, messages=[{"role": "user", "content": "Объясни цифры"}])
+        responses = iter([{"intent": "lookup"}, {"answer": "Изменение -30,00 RUB.", "sources": ["S1"]}])
+        async def respond(provider, turns, view, evidence):
+            return parse_answer(json.dumps(next(responses)), evidence)
+        with patch("economic_capital.assistant_api.model_answer", side_effect=respond) as ask:
+            answer = asyncio.run(service.answer(self.store, body))
+        self.assertEqual(ask.await_count, 2)
+        self.assertEqual(answer.mode, "model")
+        self.assertEqual(answer.sources[0].label, "Изменение dNPV")
+        with patch("economic_capital.assistant_api.model_answer", return_value=None) as ask:
+            answer = asyncio.run(service.answer(self.store, body))
+        self.assertEqual(ask.await_count, 2)
+        self.assertEqual(answer.mode, "local")
+        self.assertNotIn("RUB", answer.answer)
+
+    def test_exact_conversation_repeat_gets_one_rephrase(self):
+        import asyncio
+        from economic_capital.assistant_api import Assistant, Provider, parse_answer
+        from economic_capital.assistant_contract import Question
+        service = Assistant(Provider("http://127.0.0.1/v1", "test-only"))
+        body = Question(context=self.ctx, messages=[
+            {"role": "user", "content": "Привет"}, {"role": "assistant", "content": "Привет!"},
+            {"role": "user", "content": "ало"}])
+        replies = [parse_answer(json.dumps({"answer": text}), {}) for text in ("Привет!", "На связи.")]
+        with patch("economic_capital.assistant_api.model_answer", side_effect=replies) as ask:
+            answer = asyncio.run(service.answer(self.store, body))
+        self.assertEqual(ask.await_count, 2)
+        self.assertTrue(ask.await_args.kwargs["rephrase"])
+        self.assertEqual(answer.answer, "На связи.")
 
     def test_snapshot_reference_never_substitutes_excel_or_requests_new_snapshot(self):
         from economic_capital.assistant_evidence import SnapshotCache, screen_evidence
@@ -207,19 +258,29 @@ class AssistantTests(unittest.TestCase):
         question = Question(context=self.ctx, messages=[{"role": "user", "content": "Что изменилось?"}])
         # Never use configured credentials or real network for the provider contract.
         outgoing = []
-        def run(reply):
+        def run(reply, correction=None):
+            responses = iter([reply, correction or reply])
             def transport(request):
                 outgoing.append(request.content.decode())
                 return httpx.Response(200, json={"choices": [{"finish_reason": "stop",
-                    "message": {"content": json.dumps(reply, ensure_ascii=False)}}]})
-            local_client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
-            with patch("economic_capital.assistant_api.httpx.AsyncClient", return_value=local_client):
+                    "message": {"content": json.dumps(next(responses), ensure_ascii=False)}}]})
+            client_type = httpx.AsyncClient
+            def local_client(**kwargs):
+                return client_type(transport=httpx.MockTransport(transport), **kwargs)
+            with patch("economic_capital.assistant_api.httpx.AsyncClient", side_effect=local_client):
                 return asyncio.run(service.answer(self.store, question))
         valid = run({"answer": "На 29.02.2024 dNPV составила -80,00 RUB.", "sources": ["S1"]})
         self.assertEqual(valid.mode, "model")
         self.assertNotIn("private_detail", outgoing[0])
         self.assertNotIn("payments", outgoing[0])
-        for reply in [{"answer": "Стало 999999 RUB.", "sources": ["S1"]},
+        corrected = run({"answer": "Снизился на 30,00 RUB.", "sources": ["S1"]},
+                        {"answer": "Изменение составило -30,00 RUB.", "sources": ["S1"]})
+        self.assertEqual(len(outgoing), 3)
+        self.assertEqual(corrected.mode, "model")
+        self.assertIn("-30,00", corrected.answer)
+        self.assertEqual(json.loads(outgoing[1])["messages"][1], json.loads(outgoing[2])["messages"][1])
+        for reply in [{"answer": "Стало меньше.", "sources": []},
+                      {"answer": "Стало 999999 RUB.", "sources": ["S1"]},
                       {"answer": "Стало +80 RUB.", "sources": ["S1"]},
                       {"answer": "Расчёт опубликован.", "sources": ["made-up"]}]:
             fallback = run(reply)

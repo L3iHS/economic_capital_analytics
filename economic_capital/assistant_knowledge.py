@@ -16,23 +16,23 @@ _EXAMPLES = {
 }
 
 
+CAPABILITIES = ("сравнение двух дат", "объяснение PV и dNPV", "вклад факторов и сделок", "помощь с загрузкой данных")
+
+
 def guidance(view: str, *, clarify: bool = False) -> str:
     if clarify:
-        intro = "Мне не хватает данных, чтобы ответить. Уточните, какой показатель или раздел дашборда вас интересует."
-    else:
-        intro = ("Я помощник по дашборду. Могу сравнить показатели за две даты, объяснить PV и dNPV, "
-                 "разобрать вклад факторов и сделок или подсказать, как загрузить данные.")
-    return f"{intro}\n\nНапример, на этом экране можно спросить «{_EXAMPLES[view]}»"
+        return "Что именно на дашборде разберём?"
+    return f"Я помощник по дашборду. Доступны {', '.join(CAPABILITIES)}.\n\nНа этом экране можно спросить «{_EXAMPLES[view]}»"
 
 
 def conversation_reply(question: str, view: str) -> str | None:
-    """Only standalone social turns can skip the calculation and provider."""
+    """Return a fallback only for standalone turns that need no calculation."""
     text = " ".join(re.findall(r"\w+", question.casefold().replace("ё", "е")))
     greeting = re.match(r"^(?:привет|здравствуй(?:те)?|добрый (?:день|вечер)|доброе утро|приветствую)\b", text)
     if greeting:
         text = text[greeting.end():].strip()
         if not text:
-            return "Здравствуйте! " + guidance(view)
+            return "Привет! Я помощник по дашборду. Что хочешь разобрать?"
     if text in {"спасибо", "большое спасибо", "спасибо большое", "благодарю"}:
         return "Пожалуйста!"
     if re.fullmatch(r"(?:(?:а|скажи|расскажи|подскажи|пожалуйста) )*(?:кто ты(?: такой)?|что (?:ты )?(?:умеешь|можешь)(?: делать)?|"
