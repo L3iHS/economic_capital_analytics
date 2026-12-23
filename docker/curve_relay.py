@@ -8,9 +8,15 @@ from fastapi import FastAPI, HTTPException, Response
 import httpx
 
 
+# A healthy upstream normally answers in 0.1–0.3 s. Leave headroom for
+# slower responses and stay below the preview's 10 s deadline including delays.
+READ_TIMEOUTS = (0.8, 0.8, 1, 1, 1.2, 1.2, 2)
+
+
 @asynccontextmanager
 async def lifespan(app):
-    async with httpx.AsyncClient(base_url=os.environ["CURVE_UPSTREAM"], trust_env=False) as client:
+    limits = httpx.Limits(max_connections=16, max_keepalive_connections=8, keepalive_expiry=60)
+    async with httpx.AsyncClient(base_url=os.environ["CURVE_UPSTREAM"], trust_env=False, limits=limits) as client:
         app.state.client = client
         yield
 
@@ -24,17 +30,17 @@ async def health():
 
 
 async def read_quotes(params):
-    # Keep retries within the preview's 10-second timeout. Never retry ingestion.
-    for attempt in range(4):
+    # Retry a stalled connection, but back off sooner on explicit server errors.
+    for attempt, timeout in enumerate(READ_TIMEOUTS):
         if attempt:
-            await asyncio.sleep(0.1 * attempt)
+            await asyncio.sleep(0.04 * attempt)
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(timeout):
                 result = await app.state.client.get("curves/processed", params={**params, "load_missing": "false"})
-            if result.status_code not in (502, 503, 504) or attempt == 3:
+            if result.status_code not in (502, 503, 504) or attempt >= 2 or "retry-after" in result.headers:
                 return result
         except (TimeoutError, httpx.TransportError) as error:
-            if attempt == 3:
+            if attempt == len(READ_TIMEOUTS) - 1:
                 status = 504 if isinstance(error, (TimeoutError, httpx.TimeoutException)) else 503
                 raise HTTPException(status, "Не удалось получить кривые.") from error
 

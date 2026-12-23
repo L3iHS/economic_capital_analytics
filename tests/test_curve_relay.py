@@ -52,5 +52,14 @@ class CurveRelayTests(unittest.TestCase):
     def test_no_fallback_to_other_dates_or_ingestion_on_transport_failure(self):
         self.get.side_effect = self.http.RemoteProtocolError("unexpected EOF")
         self.assertEqual(self.client.get(self.path).status_code, 503)
-        self.assertEqual(self.get.await_count, 4)
+        self.assertEqual(self.get.await_count, 7)
         self.assertTrue(all(call.kwargs["params"]["load_missing"] == "false" for call in self.get.await_args_list))
+
+    def test_upstream_overload_is_bounded_and_retry_after_stops_retries(self):
+        self.get.return_value = self.http.Response(503)
+        self.assertEqual(self.client.get(self.path).status_code, 503)
+        self.assertEqual(self.get.await_count, 3)
+        self.get.reset_mock()
+        self.get.return_value = self.http.Response(503, headers={"Retry-After": "30"})
+        self.assertEqual(self.client.get(self.path).status_code, 503)
+        self.get.assert_awaited_once()
