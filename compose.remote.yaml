@@ -1,0 +1,34 @@
+# Optional deployment with team 1's calculator and the published curves API.
+# Build the analytics image before the first start (see docs/development/market-curves.md).
+services:
+  analytics:
+    environment:
+      CASE1_CALCULATOR_URL: http://calculator:8082
+      ECON_CAP_CURVE_API_URL: http://curve-relay:8000
+    depends_on:
+      calculator:
+        condition: service_started
+
+  calculator:
+    restart: unless-stopped
+    environment:
+      CURVE_SERVICE_URL: http://curve-relay:8000
+    depends_on:
+      curve-relay:
+        condition: service_healthy
+
+  curve-relay:
+    image: ${COMPOSE_PROJECT_NAME}-analytics
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    environment:
+      CURVE_UPSTREAM: ${CURVE_UPSTREAM:-http://153.76.117.71/api}
+    volumes:
+      - ./docker/curve_relay.py:/app/curve_relay.py:ro
+    command: ["python", "-m", "uvicorn", "curve_relay:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
