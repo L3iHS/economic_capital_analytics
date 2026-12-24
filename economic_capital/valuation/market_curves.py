@@ -48,7 +48,8 @@ class MarketSnapshot:
         }
         return {
             "date": day.isoformat(), "quote_time": self.source["quote_time"],
-            "terms": [{"label": b.label, "end": b.end(day).isoformat()} for b in self.curves[0].buckets],
+            "terms": [{"label": b.label, "end": b.end(day).isoformat(), "years": str(b.tenor)}
+                      for b in self.curves[0].buckets],
             "curves": [
                 {"id": curve.id, "name": curve.name,
                  "rates": [rates[curve.id][b.tenor] for b in curve.buckets],

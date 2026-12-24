@@ -11,3 +11,7 @@
 artifacts
 data
 reports
+docs/defense/
+docs/sprints/
+**/.DS_Store
+**/~$*

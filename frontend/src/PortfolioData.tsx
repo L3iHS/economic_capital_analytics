@@ -6,6 +6,7 @@ import { useCase1Resource } from './data/useCase1Resource';
 import { formatDate } from './domain/sensitivity';
 import { displayPortfolioName, reviewPortfolio } from './domain/portfolio';
 import { LoadError } from './PortfolioTables';
+import CurveEditor from './components/CurveEditor';
 import PortfolioUpload from './PortfolioUpload';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
@@ -63,6 +64,7 @@ export default function PortfolioData({ runId, portfolio, generatorHref, onOpenR
       <h1 className={s.title}>Данные</h1>
       <a className={s.actionLink} href={generatorHref}><Plus size={15} aria-hidden="true" />Сгенерировать портфель</a>
     </div>
+    <CurveEditor initialDate={run?.parameters.after_date} />
     <div className={layout.dataGrid}>
       <PortfolioUpload key={uploadPortfolio} portfolio={uploadPortfolio} busy={busy} onStart={onOpenRun} />
       <RunArchive selected={runId} revision={run?.status} />

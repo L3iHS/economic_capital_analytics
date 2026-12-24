@@ -52,6 +52,17 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_custom_curve_guidance_on_data_page(self):
+        for question, text in [
+            ("Как рассчитать пользовательскую кривую?", "Рассчитать кривую"),
+            ("Как задать свои бакеты?", "Конструктор кривых"),
+            ("Как настроить теноры?", "Срок до"),
+            ("Как сохранить сценарий в IRRBB Monitor?", "Сохранить в IRRBB Monitor"),
+            ("Можно применить свой сценарий к портфелю?", "пока нельзя применить"),
+        ]:
+            with self.subTest(question=question):
+                self.assertIn(text, self.post({"view": "data"}, question)["answer"])
+
     def test_scope_and_rank_for_real_storage(self):
         reply = self.post()
         self.assertEqual(reply["mode"], "calculation")

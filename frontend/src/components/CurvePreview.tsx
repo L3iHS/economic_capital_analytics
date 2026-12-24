@@ -1,3 +1,4 @@
+import type { Snapshot } from '../domain/customCurves';
 import { useState } from 'react';
 import { ArrowUpRight, ChartSpline, RefreshCw } from 'lucide-react';
 import { useCase1Resource } from '../data/useCase1Resource';
@@ -7,13 +8,6 @@ import SelectField from './SelectField';
 import s from '../App.module.css';
 import p from '../SyntheticPortfolio.module.css';
 import styles from './CurvePreview.module.css';
-
-interface Snapshot {
-  date: string;
-  quote_time: string;
-  terms: { label: string; end: string }[];
-  curves: { id: string; name: string; rates: string[]; factors: string[] }[];
-}
 
 const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const factor = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 6, maximumFractionDigits: 8 });

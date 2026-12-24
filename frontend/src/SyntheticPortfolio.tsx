@@ -7,6 +7,7 @@ import { case1Error } from './data/useCase1Resource';
 import PortfolioSettings from './PortfolioSettings';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
+import CurveEditor from './components/CurveEditor';
 import CurvePreview from './components/CurvePreview';
 
 const standard = { s, p, PortfolioSettings, SelectField };
@@ -91,6 +92,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
 
   return <div className={p.layout}>
     <h1 className={s.title}>Генератор портфеля</h1>
+    <CurveEditor initialDate={form.after_date} />
     <form className={p.panel} onSubmit={(event) => { void submit(event); }}>
       <fieldset className={p.fields} disabled={busy}>
         <div className={p.fieldsRow}>

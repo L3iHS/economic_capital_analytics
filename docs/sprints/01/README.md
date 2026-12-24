@@ -16,6 +16,6 @@
 
 Разбор Excel — отдельный [учебный материал](../../learning/cashflows/first-example.md); в эту презентацию он не включён.
 
-[Задачи и артефакты в Сфере](https://mai.saas.sferaplatform.ru/tasks/area/AER/view/715).
+[Сфера.Задачи](https://sfera.saas.sferaplatform.ru/tasks/area/AER/view/1010009) · [Сфера.Знания](https://sfera.saas.sferaplatform.ru/knowledge/pages?id=6112).
 
 [Материалы проекта](../../../README.md).

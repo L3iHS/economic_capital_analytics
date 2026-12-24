@@ -25,6 +25,7 @@ from .case1.synthetic import PortfolioOptions
 from .case1.uploaded import LAST_REPORT_DATE, MAX_PORTFOLIO_BYTES, PortfolioInputError, validate_portfolio_csv
 from .case1.valuation_api import create_valuation_router
 from .cashflows.records import as_date
+from .valuation.custom_curves import create_custom_router
 from .valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot
 from .valuation.sensitivity import analyse_market, reference_curves
 
@@ -102,6 +103,11 @@ def create_app() -> FastAPI:
     url = urlsplit(curve_url)
     if url.scheme not in ("http", "https") or not url.hostname or url.query or url.fragment:
         raise ValueError("ECON_CAP_CURVE_API_URL must be an HTTP(S) base URL")
+    custom_url = os.environ.get("ECON_CAP_CUSTOM_CURVE_API_URL", curve_url)
+    custom_target = urlsplit(custom_url)
+    if (custom_target.scheme not in ("http", "https") or not custom_target.hostname
+            or custom_target.query or custom_target.fragment or custom_target.username or custom_target.password):
+        raise ValueError("ECON_CAP_CUSTOM_CURVE_API_URL must be an HTTP(S) base URL")
     monitor = os.environ.get("ECON_CAP_CURVE_DASHBOARD_URL", "http://153.76.117.71/")
     target = urlsplit(monitor)
     if target.scheme not in ("http", "https") or not target.hostname or target.username or target.password:
@@ -120,6 +126,7 @@ def create_app() -> FastAPI:
             yield
 
     app = FastAPI(title="Economic Capital Dashboard API", lifespan=lifespan)
+    app.include_router(create_custom_router(custom_url, curve_timeout))
     assistant = Assistant(Provider.configured())
     app.include_router(create_assistant_router(assistant))
     app.include_router(create_dnpv_router())
