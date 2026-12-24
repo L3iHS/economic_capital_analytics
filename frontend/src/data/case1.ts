@@ -1,4 +1,7 @@
+export type CustomSelection = { scenario_id: string; version: number };
+
 export interface ReportDates {
+  custom_scenario?: CustomSelection;
   before_date: string;
   after_date: string;
 }

@@ -25,7 +25,7 @@ from .case1.synthetic import PortfolioOptions
 from .case1.uploaded import LAST_REPORT_DATE, MAX_PORTFOLIO_BYTES, PortfolioInputError, validate_portfolio_csv
 from .case1.valuation_api import create_valuation_router
 from .cashflows.records import as_date
-from .valuation.custom_curves import create_custom_router
+from .valuation.custom_curves import Selection, create_custom_router, resolve_revision
 from .valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot
 from .valuation.sensitivity import analyse_market, reference_curves
 
@@ -59,11 +59,14 @@ class CompositionParameters(BaseModel):
 
 
 class ReportDates(BaseModel):
+    custom_scenario: Selection | None = None
     before_date: date = Field(le=LAST_REPORT_DATE)
     after_date: date = Field(le=LAST_REPORT_DATE)
 
     @model_validator(mode="after")
     def check_dates(self):
+        if self.custom_scenario and self.valuation != "team2":
+            raise ValueError("Дополнительный сценарий доступен только с кривыми MOEX.")
         if self.after_date <= self.before_date:
             raise ValueError("Вторая дата должна быть позже первой.")
         return self
@@ -131,12 +134,14 @@ def create_app() -> FastAPI:
     app.include_router(create_assistant_router(assistant))
     app.include_router(create_dnpv_router())
     app.include_router(create_valuation_router(
-        calculator_url=calculator_url, curve_url=curve_url, curve_timeout=curve_timeout,
+        calculator_url=calculator_url, curve_url=curve_url, curve_timeout=curve_timeout, custom_url=custom_url,
         reference=reference, reference_source=reference_path.name,
     ))
 
     def enqueue(parameters: dict, **options) -> dict:
         store = app.state.store
+        if selection := options.pop("custom_scenario", None):
+            options["revision"] = resolve_revision(Selection.model_validate(selection), custom_url, curve_timeout)
         run_id = store.start(parameters)
         if run_id is None:
             raise HTTPException(409, "Другой расчёт ещё выполняется.")
@@ -213,7 +218,7 @@ def create_app() -> FastAPI:
     @app.post("/api/case1/runs", status_code=202)
     def start(parameters: RunParameters):
         return enqueue(
-            parameters.model_dump(mode="json"), **parameters.model_dump(exclude={"portfolio"}),
+            parameters.model_dump(mode="json", exclude_none=True), **parameters.model_dump(exclude={"portfolio"}),
             options=parameters.portfolio.options() if parameters.portfolio else None,
         )
 

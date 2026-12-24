@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import type { CustomSelection } from './case1';
 import { requestCase1 } from './case1';
 import { case1Error } from './useCase1Resource';
 
 const maxBytes = 4 * 1024 * 1024;
 
 export function usePortfolioUpload(onStart: (id: string, portfolio: string) => void) {
+  const [choice, setChoice] = useState<CustomSelection>();
   const [dates, setDates] = useState({ before: '', after: '' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -33,12 +35,13 @@ export function usePortfolioUpload(onStart: (id: string, portfolio: string) => v
     try {
       const [before_csv, after_csv] = await Promise.all([before.text(), after.text()]);
       const started = await requestCase1<{ id: string }>('/api/case1/runs/portfolios', AbortSignal.timeout(30_000), {
-        portfolio_id: portfolioId, valuation: form.get('valuation'),
+        portfolio_id: portfolioId, valuation, custom_scenario: valuation === 'team2' ? choice : undefined,
         before_date: beforeDate, after_date: afterDate, before_csv, after_csv,
       });
       formElement.reset();
       setDates({ before: '', after: '' });
       setValuation('team2');
+      setChoice(undefined);
       onStart(started.id, portfolioId);
     } catch (reason) {
       setError(case1Error(reason));
@@ -51,5 +54,5 @@ export function usePortfolioUpload(onStart: (id: string, portfolio: string) => v
     setDates((previous) => ({ ...previous, [period]: value }));
   }
 
-  return { dates, changeDate, submitting, error, valuation, setValuation, submit };
+  return { choice, setChoice, dates, changeDate, submitting, error, valuation, setValuation, submit };
 }

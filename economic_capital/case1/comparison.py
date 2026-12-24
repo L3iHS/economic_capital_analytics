@@ -54,7 +54,7 @@ def compare_batches(
     portfolios: tuple[str, str] | None = None,
     saved_batches: Iterable[tuple[int, Snapshot, Snapshot]] | None = None,
     explain_deals: bool = False,
-    market_version: str | None = None,
+    market_version: str | None = None, revision=None,
 ) -> dict:
     """Compare batches using baseline-first curve pairs and the snapshot's source of NPV."""
     if after_date <= before_date or batch_size < 1:
@@ -68,7 +68,7 @@ def compare_batches(
     else:
         inputs = (_uploaded_batches(portfolios, batch_size) if portfolios is not None else
                   _synthetic_batches(count, seed, before_date, options, batch_size))
-        batches = _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size, market_version)
+        batches = _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size, market_version, revision)
     totals = {key: dict.fromkeys(VALUE_FIELDS, Decimal(0)) for key in curves}
     attribution = {key: ScenarioAttribution() for key in curves} if len(curves) > 1 else None
     factors = {}
@@ -95,13 +95,13 @@ def compare_batches(
     return result
 
 
-def _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size, market_version):
+def _calculate_batches(inputs, before_date, after_date, calculator_url, count, batch_size, market_version, revision):
     for offset, before_csv, after_csv in inputs:
         try:
-            before = _calculate_snapshot(before_csv, before_date, calculator_url, market_version)
+            before = _calculate_snapshot(before_csv, before_date, calculator_url, market_version, revision)
             if after_csv is None:
                 after_csv = _roll_forward(before, after_date)
-            after = _calculate_snapshot(after_csv, after_date, calculator_url, market_version)
+            after = _calculate_snapshot(after_csv, after_date, calculator_url, market_version, revision)
         except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as error:
             end = min(offset + batch_size, count)
             raise ValueError(f"Сделки {offset + 1}–{end}: {error}") from error
@@ -146,7 +146,7 @@ def _compare_snapshots(portfolio_csv: str, before_date: date, after_date: date,
 
 
 def _calculate_snapshot(portfolio_csv: str, report_date: date, calculator_url: str,
-                        market_version: str | None = None) -> Snapshot:
+                        market_version: str | None = None, revision=None) -> Snapshot:
     if not portfolio_csv.partition("\n")[2]:
         # Every deal has matured or paid off. The service requires a nonempty batch.
         return Snapshot(report_date, portfolio_csv, {
@@ -154,6 +154,8 @@ def _calculate_snapshot(portfolio_csv: str, report_date: date, calculator_url: s
             "errors": 0, "row_errors": 0, "cashflows": [],
         }, {}, {} if market_version is not None else None)
     options = {"market": (report_date, market_version)} if market_version is not None else {}
+    if revision is not None:
+        options["revision"] = revision
     response = request_cashflows(portfolio_csv, calculator_url, **options)
     schedules = {}
     for actual_date, schedule in schedules_from_response(portfolio_csv, response):
@@ -237,6 +239,9 @@ def _deal_values(before: Snapshot, after: Snapshot, curves: CurvePairs,
         with localcontext() as context:
             context.prec = 50
             for scenario, (old, new) in curves.items():
+                # Restored custom curves are equivalent even when deserialized separately.
+                if old.method == "custom_buckets_v1" and old == new:
+                    new = old
                 pv_before = (Decimal(initial_npv[scenario]) if initial_npv is not None else
                              _discount(initial_amounts, before.report_date, old, factors))
                 pv_after = Decimal(rolled_npv[scenario]) if rolled_npv is not None else None

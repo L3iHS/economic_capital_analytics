@@ -16,7 +16,7 @@ from ..cashflows.dates import shift_date, year_fraction
 from ..cashflows.rates import decimal_value
 
 D = Decimal
-METHODS = ("bucket", "exact", "linear_df")
+METHODS = ("bucket", "exact", "linear_df", "custom_buckets_v1")
 
 
 @dataclass(frozen=True)
@@ -55,10 +55,13 @@ class DiscountCurve:
     factors: tuple[Decimal, ...]
     description: str = ""
     method: str = "bucket"
+    rates_pct: tuple[Decimal, ...] = ()
 
     def __post_init__(self):
         if not self.buckets or len(self.buckets) != len(self.factors):
             raise ValueError("A curve needs one discount factor per bucket")
+        if self.method == "custom_buckets_v1" and len(self.rates_pct) != len(self.buckets):
+            raise ValueError("Custom curves require rates for every interval")
         if self.method not in METHODS:
             raise ValueError(f"Unsupported discounting method: {self.method!r}")
         factors = tuple(decimal_value(f, f"discount factor {b.label}") for b, f in zip(self.buckets, self.factors))
@@ -83,9 +86,20 @@ class DiscountCurve:
         with localcontext() as context:
             context.prec = 50
             time = year_fraction(report, when, "ACT/365")
+            if self.method == "custom_buckets_v1":
+                rate = self.custom_rate(time)
+                return (1 + rate / 100) ** -time
             if self.method == "linear_df":
                 return self._interpolate(time, self.factors)
             return (-self.zero_rate_at(time) * time).exp()
+
+    def custom_rate(self, time: Decimal) -> Decimal:
+        if not self.rates_pct or not 0 <= time <= self.buckets[-1].tenor:
+            raise ValueError("Срок платежа выходит за границы сценария. Увеличьте последний интервал кривой.")
+        for b, rate in zip(self.buckets, self.rates_pct):
+            if time < b.tenor:
+                return rate
+        return self.rates_pct[-1]
 
     def zero_rate_at(self, time: Decimal) -> Decimal:
         """Continuous zero rate, linear between representative tenors, flat outside them."""

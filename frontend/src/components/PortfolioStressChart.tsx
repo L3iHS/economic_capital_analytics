@@ -108,7 +108,8 @@ export default function PortfolioStressChart({ rows, before, after, selected, on
             }
           }}
           onBlur={() => setFocused(undefined)} onClick={() => onSelect(row.id)}>
-          {compact ? shortLabels[row.label] ?? row.label : row.label}
+          {row.id.startsWith('custom-') && (compact || row.label.length > 28)
+            ? 'Свой' : compact ? shortLabels[row.label] ?? row.label : row.label}
         </button>)}
       </div>
     </div>

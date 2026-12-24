@@ -19,6 +19,7 @@ export function displayPortfolioName(id?: string, label?: string) {
 }
 
 export function displayCurveSeries(id: string, name: string, index?: number) {
+  if (id.includes(':custom-')) return `MOEX + ${name} · ${id.split('-').at(-1)}`;
   const label = id.startsWith('reference:') ? 'Контрольные кривые' : id.startsWith('team2:') ? 'Кривые MOEX' : name;
   return index === undefined ? label : `${label} · серия ${index + 1}`;
 }

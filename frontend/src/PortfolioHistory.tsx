@@ -92,7 +92,7 @@ export default function PortfolioHistory({
           {seriesOptions.map((item, index) => {
             const scope = item.points.at(-1)?.report_date;
             return <option key={item.id} value={item.id}>
-              {displayCurveSeries(item.id, 'Кривые дисконтирования', index)}{scope ? ` · до ${formatDate(scope)}` : ''}
+              {displayCurveSeries(item.id, item.scenarios[item.id.split(':').at(-1) ?? ''] ?? 'Кривые дисконтирования', index)}{scope ? ` · до ${formatDate(scope)}` : ''}
             </option>;
           })}
         </SelectField>}

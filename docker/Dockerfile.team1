@@ -3,6 +3,10 @@ WORKDIR /src
 COPY --from=team1 /go.mod /go.sum ./
 RUN go mod download
 COPY --from=team1 / ./
+COPY docker/team1/integration.patch /tmp/integration.patch
+RUN git apply /tmp/integration.patch
+COPY docker/team1/*.go ./internal/curve/
+RUN gofmt -w internal/curve/custom*.go && go test ./internal/curve -run TestCustom
 RUN CGO_ENABLED=0 go build -trimpath -o /calculator ./cmd
 
 FROM debian:bookworm-slim

@@ -108,7 +108,8 @@ class Case1Tests(unittest.TestCase):
             mime = BytesParser(policy=policy.default).parsebytes(
                 f"Content-Type: {content_type}\r\n\r\n".encode() + request.data
             )
-            file, _ = mime.iter_parts()
+            file, _, version_field = mime.iter_parts()
+            self.assertEqual(version_field.get_payload(decode=True), version.encode())
             rows = csv.DictReader(io.StringIO(file.get_payload(decode=True).decode()), delimiter=";")
             ids = [int(row["deal_id"]) for row in rows]
             requested.append(ids)

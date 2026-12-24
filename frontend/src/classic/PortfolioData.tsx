@@ -51,6 +51,7 @@ export default function PortfolioData({ runId, portfolio, generatorHref, onOpenR
 }) {
   const { data, previous, retry } = useCase1Resource<Run>(runId ? runPath(runId) : null);
   const run = data ?? (previous?.data?.id === runId ? previous?.data : undefined);
+  const [savedId, setSavedId] = useState<string>();
   const uploadPortfolio = portfolio && portfolio !== reviewPortfolio && /^[a-z0-9_-]+$/i.test(portfolio) ? portfolio : undefined;
   const busy = run?.status === 'running';
   useEffect(() => {
@@ -64,9 +65,9 @@ export default function PortfolioData({ runId, portfolio, generatorHref, onOpenR
       <h1 className={s.title}>Данные</h1>
       <a className={s.actionLink} href={generatorHref}><Plus size={15} aria-hidden="true" />Сгенерировать портфель</a>
     </div>
-    <CurveEditor initialDate={run?.parameters.after_date} />
+    <CurveEditor onSaved={setSavedId} initialDate={run?.parameters.after_date} />
     <div className={layout.dataGrid}>
-      <PortfolioUpload key={uploadPortfolio} portfolio={uploadPortfolio} busy={busy} onStart={onOpenRun} />
+      <PortfolioUpload savedId={savedId} key={uploadPortfolio} portfolio={uploadPortfolio} busy={busy} onStart={onOpenRun} />
       <RunArchive selected={runId} revision={run?.status} />
     </div>
   </div>;

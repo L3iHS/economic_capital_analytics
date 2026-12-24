@@ -53,6 +53,8 @@ export function contextFromRun(run: Run, scenario?: string): PortfolioContext {
 export function scenarioForRun(run: Run, selected?: string) {
   const scenarios = run.summary?.market?.scenarios ?? run.summary?.curve_source?.scenarios ?? {};
   if (selected && Object.hasOwn(scenarios, selected)) return selected;
+  const custom = Object.keys(scenarios).find(id => id.startsWith('custom-'));
+  if (custom && run.summary?.dnpv?.[custom]) return custom;
   return Object.keys(run.summary?.dnpv ?? {}).find((id) => Object.hasOwn(scenarios, id))
     ?? Object.keys(scenarios)[0];
 }

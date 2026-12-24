@@ -41,7 +41,9 @@ function MarketSource({ initialDate, copy }: { initialDate?: string; copy: (s: S
   </div>;
 }
 
-function Editor({ initialDate }: { initialDate?: string }) {
+type EditorProps = { initialDate?: string; onSaved: (id: string) => void };
+
+function Editor({ initialDate, onSaved }: EditorProps) {
   const [source, setSource] = useState('manual');
   const [rows, setRows] = useState(shortTerms);
   const grid = useRef<HTMLDivElement>(null);
@@ -106,6 +108,7 @@ function Editor({ initialDate }: { initialDate?: string }) {
           { buckets: toBuckets(rows), name: name.trim(), curve_date: date || undefined });
         setNote('Сценарий «' + result.name + '» сохранён в IRRBB Monitor на ' + formatDate(result.curve_date) + '.');
         setSaved(true);
+        onSaved(result.scenario_id);
         setSelected(result.scenario_id);
         library.retry();
       }
@@ -181,15 +184,15 @@ function Editor({ initialDate }: { initialDate?: string }) {
     {busy && <div role="status">{busy === 'save' ? 'Сохраняем…' : busy === 'load' ? 'Загружаем…' : 'Рассчитываем…'}</div>}
     {error && <div className={styles.error} role="alert">{error}</div>}
     {note && <div role="status">{note}</div>}
-    <div className={styles.hint}>Конструктор рассчитывает ставки и коэффициенты. Оценки портфеля по MOEX остаются прежними.</div>
+    <div className={styles.hint}>Для расчёта портфеля сохраните кривую и выберите её в поле «Дополнительный сценарий». Последний интервал должен покрывать срок всех платежей.</div>
   </fieldset>;
 }
 
-export default function CurveEditor({ initialDate }: { initialDate?: string }) {
+export default function CurveEditor(props: EditorProps) {
   const [opened, setOpened] = useState(false);
   return <details className={p.panel} onToggle={e => { if (e.currentTarget.open) setOpened(true); }}>
     <summary className={styles.summary}><ChartSpline size={18} aria-hidden="true" />
       Конструктор кривых<ChevronDown size={17} aria-hidden="true" /></summary>
-    {opened && <Editor initialDate={initialDate} />}
+    {opened && <Editor {...props} />}
   </details>;
 }

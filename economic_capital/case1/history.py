@@ -13,6 +13,7 @@ def curve_record(curve: DiscountCurve) -> dict:
         "id": curve.id, "name": curve.name, "method": curve.method,
         "buckets": [[bucket.label, str(bucket.tenor)] for bucket in curve.buckets],
         "factors": [str(factor) for factor in curve.factors],
+        **({"rates_pct": list(map(str, curve.rates_pct))} if curve.rates_pct else {}),
     }
 
 
@@ -21,6 +22,7 @@ def restore_curve(record: dict) -> DiscountCurve:
         record["id"], record["name"],
         tuple(Bucket(label, Decimal(tenor)) for label, tenor in record["buckets"]),
         tuple(Decimal(factor) for factor in record["factors"]), method=record["method"],
+        rates_pct=tuple(map(Decimal, record.get("rates_pct", ()))),
     )
 
 
@@ -28,6 +30,8 @@ def series_key(summary: dict, curves: dict) -> str:
     market = summary.get("market")
     if market:
         source = ":team1" if market.get("valuation_source") == "team1" else ""
+        if custom := market.get("custom_scenario"):
+            source += f":custom-{custom['scenario_id']}-v{custom['version']}"
         return "team2:" + market["scenario_version"] + source
     return "reference:" + sha256(json.dumps(curves["before"], sort_keys=True).encode()).hexdigest()
 

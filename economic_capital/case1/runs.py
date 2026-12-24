@@ -101,11 +101,13 @@ class RunStore:
                 ORDER BY rowid DESC
             """, (portfolio_id,)).fetchall()
         series = {}
-        unavailable: dict[str, set[str]] = {}
+        unavailable: dict[tuple[str, str], set[str]] = {}
         for row in rows:
             parameters = json.loads(row["parameters"])
             if row["status"] == "failed":
-                dates = unavailable.setdefault(parameters["valuation"], set())
+                custom = parameters.get("custom_scenario")
+                suffix = f"custom-{custom['scenario_id']}-v{custom['version']}" if custom else ""
+                dates = unavailable.setdefault((parameters["valuation"], suffix), set())
                 dates.update((parameters["before_date"], parameters["after_date"]))
                 continue
             summary = json.loads(row["summary"])
@@ -122,7 +124,8 @@ class RunStore:
                 group["points"].setdefault(point["report_date"], point)
         for group in series.values():
             points = group["points"]
-            failed_dates = unavailable.get(group["id"].split(":", 1)[0], set())
+            custom = next((k for k in group["scenarios"] if k.startswith("custom-")), "")
+            failed_dates = unavailable.get((group["id"].split(":", 1)[0], custom), set())
             group["missing_dates"] = sorted(failed_dates - points.keys())
             group["points"] = [points[day] for day in sorted(points)]
         return list(series.values())
@@ -295,7 +298,7 @@ class RunStore:
         return result
 
     def calculate(self, run_id: str, *, valuation: str = "flat", curve_url: str = "",
-                  curve_timeout: float = 390, curve_source: dict | None = None,
+                  curve_timeout: float = 390, curve_source: dict | None = None, revision=None,
                   portfolio_id: str | None = None, saved_sources: tuple | None = None, **options) -> None:
         try:
             directory = self.directory / run_id
@@ -336,6 +339,12 @@ class RunStore:
                     "valuation_source": "team1",
                     "scenarios": {curve.id: curve.name for curve in after.curves},
                 }
+                if revision is not None:
+                    custom = revision.curve()
+                    options["curves"][custom.id] = (custom, custom)
+                    options["revision"] = revision
+                    metadata["scenarios"][custom.id] = custom.name
+                    metadata["custom_scenario"] = revision.model_dump(mode="json")
                 with self.connect() as db:
                     db.execute("UPDATE runs SET phase = 'calculating' WHERE id = ?", (run_id,))
             baseline = next(iter(options["curves"].values())) if metadata else None
@@ -354,10 +363,11 @@ class RunStore:
                 summary["market"] = metadata
             if curve_source:
                 summary["curve_source"] = curve_source
-            if portfolio_id:
+            if portfolio_id or revision is not None:
                 curves = {period: [curve_record(pair[index]) for pair in options["curves"].values()]
                           for index, period in enumerate(("before", "after"))}
-                summary["history_series"] = series_key(summary, curves)
+                if portfolio_id:
+                    summary["history_series"] = series_key(summary, curves)
                 (directory / "valuation-curves.json").write_text(json.dumps(curves), encoding="utf-8")
             with self.connect() as db:
                 self._save_overviews(db, run_id, overviews, summary["currency"])

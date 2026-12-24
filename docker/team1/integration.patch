@@ -1,0 +1,120 @@
+diff --git a/internal/curve/client.go b/internal/curve/client.go
+index 82b944f..dec155d 100644
+--- a/internal/curve/client.go
++++ b/internal/curve/client.go
+@@ -6,4 +6,5 @@ import (
+ 	"fmt"
+ 	"net/http"
++	"net/url"
+ 	"sort"
+ 	"strings"
+@@ -75,8 +76,11 @@ type PortfolioCurves struct {
+ 
+ // за один HTTP-запрос загружает все сценарии кривых на указанную дату (YYYY-MM-DD)
+-func FetchAllCurves(ctx context.Context, baseURL, date string) (PortfolioCurves, error) {
+-	url := fmt.Sprintf("%s/curves/processed?date=%s", strings.TrimRight(baseURL, "/"), date)
++func FetchAllCurves(ctx context.Context, baseURL, date, version string) (PortfolioCurves, error) {
++	endpoint := fmt.Sprintf("%s/curves/processed?date=%s", strings.TrimRight(baseURL, "/"), date)
+ 
+-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
++	if version != "" {
++		endpoint += "&scenario_version=" + url.QueryEscape(version)
++	}
++	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+ 	if err != nil {
+ 		return PortfolioCurves{}, &CurveNotAvailableError{Date: date, Reason: err.Error()}
+@@ -115,4 +119,7 @@ func FetchAllCurves(ctx context.Context, baseURL, date string) (PortfolioCurves,
+ 
+ 	for _, c := range snapshot.Curves {
++		if version != "" && c.Scenario != "Baseline" && (c.ScenarioVersion == nil || *c.ScenarioVersion != version) {
++			return PortfolioCurves{}, fmt.Errorf("unexpected market scenario version")
++		}
+ 		if res.ScenarioVersion == nil && c.ScenarioVersion != nil {
+ 			res.ScenarioVersion = c.ScenarioVersion
+diff --git a/internal/handler/http.go b/internal/handler/http.go
+index f91ef61..70d5b42 100644
+--- a/internal/handler/http.go
++++ b/internal/handler/http.go
+@@ -149,4 +149,8 @@ var (
+ 
+ func (h *CashFlowHandler) loadCurves(ctx context.Context, reportDate time.Time) (cashflow.CurveBatch, error) {
++	return h.loadVersion(ctx, reportDate, "")
++}
++
++func (h *CashFlowHandler) loadVersion(ctx context.Context, reportDate time.Time, version string) (cashflow.CurveBatch, error) {
+ 	if h.curveServiceURL == "" {
+ 		return cashflow.CurveBatch{Curves: fallbackTestCurves()}, nil
+@@ -154,5 +158,5 @@ func (h *CashFlowHandler) loadCurves(ctx context.Context, reportDate time.Time)
+ 
+ 	dateStr := reportDate.Format("2006-01-02")
+-	fetched, err := curve.FetchAllCurves(ctx, h.curveServiceURL, dateStr)
++	fetched, err := curve.FetchAllCurves(ctx, h.curveServiceURL, dateStr, version)
+ 	if err != nil {
+ 		return cashflow.CurveBatch{}, err
+@@ -209,4 +213,21 @@ func (h *CashFlowHandler) Calculate() http.HandlerFunc {
+ 		summaryOnly := strings.EqualFold(r.FormValue("summary_only"), "true")
+ 
++		var custom *curve.Custom
++		if raw := r.FormValue("custom_curve"); raw != "" {
++			custom, err = curve.ParseCustom(raw)
++			if err != nil {
++				response.Json(w, map[string]string{"error": err.Error()}, http.StatusBadRequest)
++				return
++			}
++		}
++		version := r.FormValue("scenario_version")
++		load := func(ctx context.Context, day time.Time) (cashflow.CurveBatch, error) {
++			batch, err := h.loadVersion(ctx, day, version)
++			if err == nil && custom != nil {
++				batch.Curves[custom.GetScenarioName()] = custom
++			}
++			return batch, err
++		}
++
+ 		if summaryOnly && includeCashflow {
+ 			response.Json(w, map[string]string{"error": "include_cashflow cannot be used with summary_only=true"}, http.StatusBadRequest)
+@@ -319,5 +340,5 @@ func (h *CashFlowHandler) Calculate() http.HandlerFunc {
+ 		}
+ 
+-		stats, err := h.svc.ProcessPortfolio(r.Context(), file, h.loadCurves, onFlows, !includeCashflow)
++		stats, err := h.svc.ProcessPortfolio(r.Context(), file, load, onFlows, !includeCashflow)
+ 		if err != nil {
+ 			var curveErr *curve.CurveNotAvailableError
+@@ -370,5 +391,8 @@ func (h *CashFlowHandler) Calculate() http.HandlerFunc {
+ 
+ 			ecMin := math.MaxFloat64
+-			for _, dnpv := range totalDNPV {
++			for name, dnpv := range totalDNPV {
++				if custom != nil && name == custom.GetScenarioName() {
++					continue
++				}
+ 				if dnpv < ecMin {
+ 					ecMin = dnpv
+diff --git a/internal/valuation/provider.go b/internal/valuation/provider.go
+index 398164a..fd615f7 100644
+--- a/internal/valuation/provider.go
++++ b/internal/valuation/provider.go
+@@ -4,4 +4,5 @@ import (
+ 	"fmt"
+ 	"math"
++	"slices"
+ 
+ 	"analytics/internal/cashflow"
+@@ -87,5 +88,9 @@ func (p *Provider) EvaluateDeal(
+ 	baseNPV := res.NPV[BaselineScenario]
+ 	ec := 0.0
+-	for _, scen := range StressScenarios {
++	// Include supplementary scenarios in dNPV. Keep EC on the prescribed six stresses.
++	for scen := range curves {
++		if scen == BaselineScenario {
++			continue
++		}
+ 		scenNPV, ok := res.NPV[scen]
+ 		if !ok {
+@@ -94,5 +99,5 @@ func (p *Provider) EvaluateDeal(
+ 		dnpv := Round2(scenNPV - baseNPV)
+ 		res.DNPV[scen] = dnpv
+-		if dnpv < ec {
++		if dnpv < ec && slices.Contains(StressScenarios, scen) {
+ 			ec = dnpv
+ 		}

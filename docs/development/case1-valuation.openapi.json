@@ -186,6 +186,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Версия сценария изменилась или сценарий архивирован."
           }
         }
       }
@@ -239,9 +242,20 @@
           },
           "discounting_method": {
             "type": "string",
-            "const": "exact",
+            "const": "linear_df",
             "title": "Discounting Method",
-            "default": "exact"
+            "default": "linear_df"
+          },
+          "custom_scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Сохранённый сценарий IRRBB Monitor в режиме team2. Кривая использует custom_buckets_v1."
           }
         },
         "type": "object",
@@ -357,6 +371,17 @@
             ],
             "title": "Scenario Version",
             "description": "Версия калибровки стрессов команды 2."
+          },
+          "custom_scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Сохранённый сценарий IRRBB Monitor в режиме team2. Кривая использует custom_buckets_v1."
           }
         },
         "additionalProperties": false,
@@ -500,6 +525,25 @@
             }
           }
         }
+      },
+      "Selection": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scenario_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "scenario_id",
+          "version"
+        ]
       }
     }
   }

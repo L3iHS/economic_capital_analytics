@@ -1,4 +1,5 @@
-import type { Snapshot } from '../domain/customCurves';
+import type { CustomSelection } from '../data/case1';
+import type { Scenario, Snapshot } from '../domain/customCurves';
 import { useState } from 'react';
 import { ArrowUpRight, ChartSpline, RefreshCw } from 'lucide-react';
 import { useCase1Resource } from '../data/useCase1Resource';
@@ -48,7 +49,44 @@ function Quotes({ snapshots }: { snapshots: Snapshot[] }) {
   </>;
 }
 
-export default function CurvePreview({ before, after }: { before: string; after: string }) {
+interface PreviewProps {
+  before: string;
+  after: string;
+  choice?: CustomSelection;
+  onChoice: (choice?: CustomSelection) => void;
+  savedId?: string;
+}
+
+const keyOf = (item?: CustomSelection) => item ? `${item.scenario_id}:${item.version}` : '';
+
+function AdditionalStress({ choice, onChoice, savedId }: Pick<PreviewProps, 'choice' | 'onChoice' | 'savedId'>) {
+  const { data, error, retry } = useCase1Resource<Scenario[]>('/api/curves/custom', savedId);
+  const stale = choice && data && !data.some(item => keyOf(item) === keyOf(choice));
+  return <div className={styles.extra}>
+    <label>Дополнительный сценарий
+      <SelectField aria-label="Дополнительный сценарий" value={keyOf(choice)} onValueChange={key => {
+        const item = data?.find(s => keyOf(s) === key);
+        if (item) onChoice({ scenario_id: item.scenario_id, version: item.version });
+        else if (!key) onChoice(undefined);
+      }}>
+        <option value="">Только стандартные</option>
+        {choice && (!data || stale) && <option value={keyOf(choice)} disabled>{data ? 'Версия недоступна' : 'Выбранный сценарий'}</option>}
+        {data?.map(item => <option key={keyOf(item)} value={keyOf(item)}>
+          {item.name} · {formatDate(item.curve_date)} · v{item.version}
+        </option>)}
+      </SelectField>
+    </label>
+    <button type="button" className={s.actionLink} onClick={retry} aria-label="Обновить сценарии портфеля">
+      <RefreshCw size={15} aria-hidden="true" />
+    </button>
+    {error ? <span role="alert">{error}</span> : stale ? <span role="alert">Выберите актуальную версию.</span>
+      : !data ? <span role="status">Загружаем сценарии…</span>
+      : choice ? <span>Одна кривая для обеих дат. База сравнения — MOEX.</span>
+      : !data.length && <span>Сохраните сценарий в конструкторе.</span>}
+  </div>;
+}
+
+export default function CurvePreview({ before, after, ...extra }: PreviewProps) {
   const [open, setOpen] = useState(false);
   const params = new URLSearchParams();
   if (before) params.set('before_date', before);
@@ -58,6 +96,7 @@ export default function CurvePreview({ before, after }: { before: string; after:
   const { data, error, retry } = useCase1Resource<{ snapshots: Snapshot[] }>(path);
 
   return <div className={styles.preview}>
+    <AdditionalStress {...extra} />
     <div className={p.actions}>
       <button type="button" className={s.actionLink} aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChartSpline size={15} aria-hidden="true" />Кривые MOEX

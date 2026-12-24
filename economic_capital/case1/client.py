@@ -23,7 +23,7 @@ _CASHFLOW_BATCH_LIMIT = 100
 
 
 def request_cashflows(portfolio_csv: str, base_url: str, *, timeout: float = 120,
-                      market: tuple[date, str] | None = None) -> dict:
+                      market: tuple[date, str] | None = None, revision=None) -> dict:
     url = urlsplit(base_url)
     if url.scheme not in ("http", "https") or not url.hostname or url.query or url.fragment:
         raise ValueError("Expected an HTTP(S) base URL for the case 1 calculator")
@@ -31,14 +31,14 @@ def request_cashflows(portfolio_csv: str, base_url: str, *, timeout: float = 120
     batches = _cashflow_batches(portfolio_csv)
     first = next(batches)
     if first == portfolio_csv:
-        return _request_batch(first, endpoint, timeout, market)
+        return _request_batch(first, endpoint, timeout, market, revision)
 
     flows = []
     count = 0
     npv = {}
     for batch in chain((first,), batches):
         deals = _portfolio_deals(batch)
-        result = _request_batch(batch, endpoint, timeout, market)
+        result = _request_batch(batch, endpoint, timeout, market, revision)
         flows.extend(_validated_cashflows(deals, result))
         if market is not None:
             npv.update(result["npv"])
@@ -61,16 +61,21 @@ def _cashflow_batches(portfolio_csv: str):
         yield batch.getvalue()
 
 
-def _request_batch(portfolio_csv: str, endpoint: str, timeout: float, market: tuple[date, str] | None) -> dict:
+def _request_batch(portfolio_csv: str, endpoint: str, timeout: float, market: tuple[date, str] | None, revision=None) -> dict:
     boundary = uuid4().hex
     header = (
         f"--{boundary}\r\n"
         'Content-Disposition: form-data; name="file"; filename="portfolio.csv"\r\n'
         "Content-Type: text/csv; charset=utf-8\r\n\r\n"
     )
-    body = (f"{header}{portfolio_csv}\r\n--{boundary}\r\n"
-            'Content-Disposition: form-data; name="include_cashflow"\r\n\r\n'
-            f"true\r\n--{boundary}--\r\n").encode("utf-8")
+    fields = {"include_cashflow": "true"}
+    if market:
+        fields["scenario_version"] = market[1]
+    if revision is not None:
+        fields["custom_curve"] = json.dumps(revision.wire(), separators=(",", ":"))
+    parts = "".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+                    for name, value in fields.items())
+    body = f"{header}{portfolio_csv}\r\n{parts}--{boundary}--\r\n".encode("utf-8")
     request = Request(
         endpoint, data=body,
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
@@ -83,7 +88,7 @@ def _request_batch(portfolio_csv: str, endpoint: str, timeout: float, market: tu
                 raise ValueError("Calculator response must be a JSON object")
             if market is None and "status" in payload:
                 return payload
-            return _normalize_details(_portfolio_deals(portfolio_csv), payload, market)
+            return _normalize_details(_portfolio_deals(portfolio_csv), payload, market, revision)
     except HTTPError as error:
         with error:
             detail = error.read(4096).decode("utf-8", errors="replace").strip()
@@ -113,25 +118,30 @@ def _market_values(market: tuple[date, str], npv: dict[str, dict[str, str]]) -> 
     return {"curve_date": report.isoformat(), "scenario_version": version, "npv": npv}
 
 
-def _deal_npv(deal_id: int, result: dict) -> dict[str, str]:
+def _deal_npv(deal_id: int, result: dict, revision=None) -> dict[str, str]:
     npv, dnpv = result.get("npv"), result.get("dnpv")
-    if (not isinstance(npv, dict) or npv.keys() != SCENARIOS.keys()
-            or not isinstance(dnpv, dict) or dnpv.keys() != SCENARIOS.keys() - {"Baseline"}):
+    names = {name: info[0] for name, info in SCENARIOS.items()}
+    if revision is not None:
+        names[revision.key] = revision.key
+    if (not isinstance(npv, dict) or npv.keys() != names.keys()
+            or not isinstance(dnpv, dict) or dnpv.keys() != names.keys() - {"Baseline"}):
         raise ValueError(f"Команда 1 вернула неполные NPV/dNPV для сделки {deal_id}.")
     values = {scenario: decimal_value(value, "NPV") for scenario, value in npv.items()}
     if any(decimal_value(change, "dNPV") != values[scenario] - values["Baseline"]
            for scenario, change in dnpv.items()):
         raise ValueError(f"NPV и dNPV команды 1 не сходятся для сделки {deal_id}.")
-    return {SCENARIOS[scenario][0]: str(value) for scenario, value in values.items()}
+    return {names[scenario]: str(value) for scenario, value in values.items()}
 
 
-def _normalize_details(deals: dict[int, dict], payload: dict, market: tuple[date, str] | None) -> dict:
+def _normalize_details(deals: dict[int, dict], payload: dict, market: tuple[date, str] | None, revision=None) -> dict:
     errors = payload.get("errors", [])
     error_count = payload.get("deals_errors", 0)
     if not isinstance(errors, list) or type(error_count) is not int or error_count < 0:
         raise ValueError("Calculator returned invalid deal errors")
     if errors or error_count:
         detail = errors[0] if errors else "no details"
+        if revision is not None and "outside custom curve horizon" in str(detail):
+            raise ValueError("Срок платежа выходит за границы сценария. Увеличьте последний интервал кривой.")
         raise ValueError(f"Calculator skipped deals or rows: {detail}")
     results = payload.get("results")
     count = payload.get("deals_loaded", len(deals))
@@ -153,7 +163,7 @@ def _normalize_details(deals: dict[int, dict], payload: dict, market: tuple[date
             raise ValueError(f"Unexpected or duplicate deal ID in response: {deal_id}")
         seen.add(deal_id)
         if market is not None:
-            npv[str(deal_id)] = _deal_npv(deal_id, result)
+            npv[str(deal_id)] = _deal_npv(deal_id, result, revision)
         deal_flows = result.get("cashflow")
         if not isinstance(deal_flows, list) or not deal_flows:
             raise ValueError(f"Calculator did not return cash flows for deal {deal_id}")

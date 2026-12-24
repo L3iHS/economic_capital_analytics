@@ -80,3 +80,58 @@ class CustomCurvesTests(unittest.TestCase):
         self.assertEqual(result.status_code, 502)
         self.assertNotIn("internal trace", result.text)
         self.assertEqual(len(self.requests), 1)
+
+    def test_revision_is_checked_before_starting_any_work(self):
+        ref = {"scenario_id": SCENARIO, "version": 1}
+        params = dict(count=1, before_date="2022-08-31", after_date="2022-09-30", custom_scenario=ref)
+        self.assertEqual(self.api.post("/api/case1/runs", json=params).status_code, 422)
+        self.assertFalse(self.requests)
+        for saved in (dict(SAVED, version=2), dict(SAVED, is_active=False)):
+            self.result = saved
+            response = self.api.post("/api/case1/runs", json=dict(params, valuation="team2"))
+            self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.api.app.state.store.recent(5, 0), [])
+        self.result = SAVED
+        with patch.object(self.api.app.state.executor, "submit") as submit:
+            response = self.api.post("/api/case1/runs", json=dict(params, valuation="team2"))
+            self.assertEqual(response.status_code, 202)
+            revision = submit.call_args.kwargs["revision"]
+            self.assertEqual(revision.key, "custom-" + SCENARIO + "-v1")
+            self.assertEqual(float(revision.wire()["buckets"][0]["stressed_rate_pct"]), 10)
+            self.assertEqual(len(self.requests), 3)
+
+    def test_custom_boundaries_and_archived_rates(self):
+        from datetime import date, timedelta
+        from decimal import Decimal
+        from economic_capital.case1.history import curve_record, restore_curve, series_key
+        from economic_capital.valuation.custom_curves import Revision
+        curve = Revision(**dict(SAVED, buckets=[BUCKET, dict(BUCKET, lower_years="1", upper_years="3",
+                                                             absolute_rate_pct="-1", shock_bps=0)])).curve()
+        restored = restore_curve(curve_record(curve))
+        day = date(2022, 1, 1)
+        self.assertEqual(restored.custom_rate(Decimal("0.999")), 10)
+        self.assertEqual(restored.custom_rate(Decimal(1)), -1)
+        self.assertEqual(restored.custom_rate(Decimal(3)), -1)
+        self.assertAlmostEqual(float(restored.factor(day, day + timedelta(days=365))), 1 / 0.99)
+        with self.assertRaisesRegex(ValueError, "интервал"):
+            restored.factor(day, day + timedelta(days=1096))
+        market = {"scenario_version": "v", "valuation_source": "team1"}
+        keys = [series_key({"market": dict(market, custom_scenario=dict(SAVED, version=v))}, {}) for v in (1, 2)]
+        self.assertNotEqual(*keys)
+        self.assertNotIn(series_key({"market": market}, {}), keys)
+
+    def test_calculator_must_return_the_requested_revision_and_difference(self):
+        from economic_capital.case1.client import _deal_npv
+        from economic_capital.valuation.custom_curves import Revision
+        from economic_capital.valuation.market_curves import SCENARIOS
+        revision = Revision(**SAVED)
+        values = dict.fromkeys(SCENARIOS, 100)
+        changes = dict.fromkeys(SCENARIOS.keys() - {"Baseline"}, 0)
+        row = dict(npv=values, dnpv=changes)
+        with self.assertRaises(ValueError):
+            _deal_npv(1, row, revision)
+        values[revision.key], changes[revision.key] = 90, -10
+        self.assertEqual(_deal_npv(1, row, revision)[revision.key], "90")
+        changes[revision.key] = 10
+        with self.assertRaises(ValueError):
+            _deal_npv(1, row, revision)

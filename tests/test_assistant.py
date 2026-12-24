@@ -58,7 +58,7 @@ class AssistantTests(unittest.TestCase):
             ("Как задать свои бакеты?", "Конструктор кривых"),
             ("Как настроить теноры?", "Срок до"),
             ("Как сохранить сценарий в IRRBB Monitor?", "Сохранить в IRRBB Monitor"),
-            ("Можно применить свой сценарий к портфелю?", "пока нельзя применить"),
+            ("Можно применить свой сценарий к портфелю?", "Дополнительный сценарий"),
         ]:
             with self.subTest(question=question):
                 self.assertIn(text, self.post({"view": "data"}, question)["answer"])

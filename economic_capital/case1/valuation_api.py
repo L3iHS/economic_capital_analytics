@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from ..cashflows.models import ScheduleResult
 from ..cashflows.records import as_date
 from ..valuation import DiscountCurve, present_value
+from ..valuation.custom_curves import Selection, resolve_revision
 from ..valuation.market_curves import MarketDataError, MarketSnapshotUnavailable, load_market_snapshot
 from ..valuation.sensitivity import reference_curves
 from .client import request_cashflows, schedules_from_response
@@ -33,6 +34,7 @@ class ValuationRequest(BaseModel):
     valuation: Literal["team2", "reference"] = Field(
         default="team2", description="Рыночные кривые команды 2 или демонстрационные факторы контрольного примера.",
     )
+    custom_scenario: Selection | None = None
     scenario_version: str | None = Field(
         default=None, min_length=1, max_length=100, description="Версия калибровки стрессов команды 2.",
     )
@@ -50,8 +52,8 @@ class ValuationRequest(BaseModel):
 
     @model_validator(mode="after")
     def market_version_only(self):
-        if self.valuation == "reference" and self.scenario_version is not None:
-            raise ValueError("scenario_version задаётся только в режиме team2.")
+        if self.valuation == "reference" and (self.scenario_version is not None or self.custom_scenario):
+            raise ValueError("scenario_version и custom_scenario задаются только в режиме team2.")
         return self
 
 
@@ -73,7 +75,8 @@ class MarketCurveSource(BaseModel):
     curve_date: date
     quote_time: str
     scenario_version: str
-    discounting_method: Literal["exact"] = "exact"
+    discounting_method: Literal["linear_df"] = "linear_df"
+    custom_scenario: Selection | None = None
 
 
 class ReferenceCurveSource(BaseModel):
@@ -96,7 +99,7 @@ class ValuationResponse(BaseModel):
 
 
 def create_valuation_router(*, calculator_url: str, curve_url: str, curve_timeout: float,
-                            reference: dict, reference_source: str) -> APIRouter:
+                            reference: dict, reference_source: str, custom_url: str | None = None) -> APIRouter:
     router = APIRouter()
 
     @router.post(
@@ -125,7 +128,12 @@ def create_valuation_router(*, calculator_url: str, curve_url: str, curve_timeou
         else:
             curves, source = _market_source(parameters, curve_url, curve_timeout)
         market = (parameters.report_date, source.scenario_version) if isinstance(source, MarketCurveSource) else None
-        schedules, payload = _calculate_schedules(parameters.portfolio_csv, calculator_url, market)
+        revision = None
+        if parameters.custom_scenario:
+            revision = resolve_revision(parameters.custom_scenario, custom_url or curve_url, curve_timeout)
+            curves = (*curves, revision.curve())
+            source.custom_scenario = parameters.custom_scenario
+        schedules, payload = _calculate_schedules(parameters.portfolio_csv, calculator_url, market, revision)
         try:
             return value_schedules(schedules, parameters.report_date, curves, source, payload["cashflows_generated"],
                                    payload["npv"] if market is not None else None)
@@ -162,14 +170,18 @@ def _market_source(parameters: ValuationRequest, curve_url: str, timeout: float
     )
 
 
-def _calculate_schedules(portfolio_csv: str, calculator_url: str, market: tuple[date, str] | None
+def _calculate_schedules(portfolio_csv: str, calculator_url: str, market: tuple[date, str] | None, revision=None
                          ) -> tuple[list[ScheduleResult], dict]:
     try:
         options = {"market": market} if market is not None else {}
+        if revision is not None:
+            options["revision"] = revision
         payload = request_cashflows(portfolio_csv, calculator_url, **options)
     except (TimeoutError, OSError, HTTPTransportError) as error:
         raise _error(503, "calculator_unavailable", "Не удалось получить ответ калькулятора команды 1.") from error
     except ValueError as error:
+        if revision and "границы сценария" in str(error):
+            raise _error(422, "custom_curve_horizon", str(error)) from error
         cause = error.__cause__
         if isinstance(cause, HTTPError) and cause.code in (503, 504):
             raise _error(503, "calculator_unavailable", "Сервис команды 1 временно недоступен.") from error

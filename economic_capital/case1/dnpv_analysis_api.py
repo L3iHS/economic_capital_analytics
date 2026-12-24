@@ -17,7 +17,9 @@ def analysis_series(store, portfolio: str):
             "scenarios": SCENARIOS, "missing_dates": [],
         }]
     return [{
-        "id": series["id"], "label": series["scenario_version"] or f"Excel · {series['id'][-8:]}",
+        "id": series["id"],
+        "label": (series["scenarios"].get(series["id"].split(":")[-1])
+                  or series["scenario_version"] or f"Excel · {series['id'][-8:]}"),
         "currency": series["currency"], "dates": [point["report_date"] for point in series["points"]],
         "scenarios": {
             key: name for key, name in series["scenarios"].items()

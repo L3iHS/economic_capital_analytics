@@ -91,6 +91,21 @@ def _term_text(label):
 
 def _curve(store, run, ctx, term):
     period = ctx.payment_period or "after"
+    if ctx.scenario and ctx.scenario.startswith("custom-"):
+        curve = saved_curves(store, run, period)[ctx.scenario]
+        if not term:
+            return _result(ctx, "Своя кривая", f"{curve.name}. Верхние границы интервалов в годах — "
+                           + ", ".join(str(b.tenor) for b in curve.buckets) + ".")
+        if not re.fullmatch(r"\d+(?:\.\d+)?[dmy]", term):
+            raise MissingEvidence("Уточните срок в днях, месяцах или годах.")
+        years = Decimal(term[:-1]) / {"d": 365, "m": 12, "y": 1}[term[-1]]
+        try:
+            rate = curve.custom_rate(years)
+        except ValueError as exc:
+            raise MissingEvidence("Срок выходит за границы сохранённого сценария.") from exc
+        df = (1 + rate / 100) ** -years
+        return _result(ctx, "Своя кривая", f"{curve.name}, срок {_term_text(term)}. Ставка со сдвигом "
+                       + f"{rate:f} %, коэффициент дисконтирования {df:.8f}".replace(".", ",") + ".")
     snapshot = saved_quotes(store, run, period)
     if not snapshot:
         raise MissingEvidence("У этого расчёта нет сохранённых котировок MOEX.")

@@ -168,7 +168,7 @@ export default function PortfolioHistory({
       {series && <label>Кривые и сценарии
         <SelectField value={series.id} onValueChange={setSeriesId}>
           {history?.series.map((item, index, items) => <option key={item.id} value={item.id}>
-            {displayCurveSeries(item.id, 'Кривые дисконтирования', items.length > 1 ? index : undefined)}
+            {displayCurveSeries(item.id, item.scenarios[item.id.split(':').at(-1) ?? ''] ?? 'Кривые дисконтирования', items.length > 1 ? index : undefined)}
           </option>)}
         </SelectField>
       </label>}

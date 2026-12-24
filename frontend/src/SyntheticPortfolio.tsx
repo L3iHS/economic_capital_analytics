@@ -2,7 +2,7 @@ import SelectField from './components/SelectField';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { creditPortfolio, generatorRunKey, requestCase1, runPath } from './data/case1';
-import type { Parameters, PortfolioOptions, Run } from './data/case1';
+import type { CustomSelection, Parameters, PortfolioOptions, Run } from './data/case1';
 import { case1Error } from './data/useCase1Resource';
 import PortfolioSettings from './PortfolioSettings';
 import s from './App.module.css';
@@ -17,6 +17,8 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
   onOpenRun: (id: string) => void; appearance?: typeof standard;
 }) {
   const { s, p, PortfolioSettings, SelectField } = appearance;
+  const [savedId, setSavedId] = useState<string>();
+  const [choice, setChoice] = useState<CustomSelection>();
   const [form, setForm] = useState(defaults);
   const [portfolio, setPortfolio] = useState<PortfolioOptions>(creditPortfolio);
   const [settingsKey, setSettingsKey] = useState(0);
@@ -44,6 +46,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
             const { count, seed, before_date, after_date, discount_rate, valuation, portfolio } = next.parameters;
             setForm({ count: String(count), seed: String(seed), before_date, after_date,
               percent: String(Number(discount_rate) * 100) });
+            setChoice(next.parameters.custom_scenario);
             setValuation(valuation ?? 'flat');
             setPortfolio(portfolio ?? { ...creditPortfolio, shares: [25, 25, 25, 25] });
             setSettingsKey((key) => key + 1);
@@ -73,7 +76,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
     const parameters: Parameters = {
       count: Number(form.count), seed: Number(form.seed), before_date: form.before_date, after_date: form.after_date,
       discount_rate: (Number(form.percent) / 100).toFixed(8),
-      portfolio, valuation,
+      portfolio, valuation, custom_scenario: valuation === 'team2' ? choice : undefined,
     };
     try {
       const started = await requestCase1<{ id: string }>('/api/case1/runs', AbortSignal.timeout(15_000), parameters);
@@ -92,7 +95,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
 
   return <div className={p.layout}>
     <h1 className={s.title}>Генератор портфеля</h1>
-    <CurveEditor initialDate={form.after_date} />
+    <CurveEditor onSaved={setSavedId} initialDate={form.after_date} />
     <form className={p.panel} onSubmit={(event) => { void submit(event); }}>
       <fieldset className={p.fields} disabled={busy}>
         <div className={p.fieldsRow}>
@@ -113,7 +116,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
             <input type="number" step="any" min="-99.999999" required value={form.percent}
               onChange={(event) => change('percent', event.target.value)} /></label>}
         </div>
-        {valuation === 'team2' && <CurvePreview before={form.before_date} after={form.after_date} />}
+        {valuation === 'team2' && <CurvePreview savedId={savedId} choice={choice} onChoice={setChoice} before={form.before_date} after={form.after_date} />}
         <details><summary>Воспроизводимость</summary>
           <div className={p.fieldsRow}><label>Начальное число (seed)<input type="number" step="1" min="-9007199254740991"
             max="9007199254740991" required value={form.seed} onChange={(event) => change('seed', event.target.value)} />

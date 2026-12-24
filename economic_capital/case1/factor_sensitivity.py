@@ -153,7 +153,7 @@ def _validate_response(response: dict, report: str, ids: set[str], valuation: st
                 or not isinstance(rows, list) or len(rows) != len(ids) or {row["deal_id"] for row in rows} != ids):
             raise ValueError("API вернул другой срез, валюту, источник кривых или состав портфеля.")
         if (valuation == "team2" and (source["curve_date"] != report or not source["quote_time"]
-                                       or source["discounting_method"] != "exact"
+                                       or source["discounting_method"] not in ("exact", "linear_df")
                                        or not isinstance(source["scenario_version"], str) or not source["scenario_version"])):
             raise ValueError("API не идентифицировал рыночный снимок и версию стрессовых кривых.")
         if (valuation == "reference" and (not source["file"] or not source["reference_date"]

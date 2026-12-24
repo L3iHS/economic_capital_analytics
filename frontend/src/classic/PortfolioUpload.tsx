@@ -19,10 +19,11 @@ function SnapshotFile({ name, label }: { name: string; label: string }) {
   </label>;
 }
 
-export default function PortfolioUpload({ portfolio, busy, onStart }: {
+export default function PortfolioUpload({ portfolio, busy, onStart, savedId }: {
+  savedId?: string;
   portfolio?: string; busy: boolean; onStart: (id: string, portfolio: string) => void;
 }) {
-  const { dates, changeDate, submitting, error, valuation, setValuation, submit } = usePortfolioUpload(onStart);
+  const { dates, changeDate, submitting, error, valuation, setValuation, submit, choice, setChoice } = usePortfolioUpload(onStart);
 
   return <section className={p.panel} aria-labelledby="portfolio-upload">
     <h2 className={s.sectionTitle} id="portfolio-upload">Загрузить отчётные срезы</h2>
@@ -49,7 +50,7 @@ export default function PortfolioUpload({ portfolio, busy, onStart }: {
           <label>Вторая дата<input type="date" name="after_date" onChange={(e) => changeDate('after', e.target.value)} max="9969-12-31" required /></label>
           <SnapshotFile name="after_csv" label="CSV второго среза" />
         </div>
-        {valuation === 'team2' && <CurvePreview {...dates} />}
+        {valuation === 'team2' && <CurvePreview {...dates} savedId={savedId} choice={choice} onChoice={setChoice} />}
         <div><button className={p.submit}>Загрузить и рассчитать</button></div>
       </fieldset>
       {submitting && <p role="status">Отправляем срезы…</p>}

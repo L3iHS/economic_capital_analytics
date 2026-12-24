@@ -15,3 +15,15 @@
 }
 .preview button[aria-expanded='true'] { background: var(--color-hover); }
 .preview [role="combobox"] { width: auto; }
+
+.extra {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  color: var(--color-secondary);
+}
+.extra label { display: grid; min-width: 0; gap: 5px; width: min(320px, 100% - 48px); }
+.extra [role="combobox"] { width: 100%; }
+.extra > span { flex: 1 1 180px; padding-block: 4px; }
