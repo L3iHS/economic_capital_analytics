@@ -250,6 +250,7 @@ details[open] > .sectionToggle {
 }
 
 .tableScroll {
+  position: relative;
   overflow: auto;
   scrollbar-width: none;
   max-height: 28rem;

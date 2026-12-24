@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { ChartSpline, ChevronDown, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { ChartSpline, Check, ChevronDown, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import type { CustomSelection } from '../data/case1';
 import { requestCase1 } from '../data/case1';
 import { case1Error, useCase1Resource } from '../data/useCase1Resource';
 import { fromBucket, fromMarket, toBuckets, unitNames } from '../domain/customCurves';
@@ -13,12 +14,13 @@ import styles from './CurveEditor.module.css';
 const endpoint = '/api/curves/custom';
 const rate = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 8 });
 const factor = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 9 });
-const shortTerms: Row[] = [
+const defaultRows: Row[] = [
   { term: '1', unit: 'd', rate: '10', shock: '100' },
   { term: '3', unit: 'd', rate: '10', shock: '100' },
   { term: '7', unit: 'd', rate: '10', shock: '100' },
   { term: '1', unit: 'm', rate: '10', shock: '50' },
   { term: '3', unit: 'm', rate: '10', shock: '50' },
+  { term: '30', unit: 'y', rate: '10', shock: '50' },
 ];
 
 function MarketSource({ initialDate, copy }: { initialDate?: string; copy: (s: Snapshot, scenario: string) => void }) {
@@ -41,12 +43,15 @@ function MarketSource({ initialDate, copy }: { initialDate?: string; copy: (s: S
   </div>;
 }
 
-type EditorProps = { initialDate?: string; onSaved: (id: string) => void };
+type EditorProps = { initialDate?: string; onSaved: (scenario: CustomSelection) => void };
 
 function Editor({ initialDate, onSaved }: EditorProps) {
   const [source, setSource] = useState('manual');
-  const [rows, setRows] = useState(shortTerms);
+  const [rows, setRows] = useState(defaultRows);
   const grid = useRef<HTMLDivElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const nameErrorId = useId();
+  const [missingName, setMissingName] = useState(false);
   const [name, setName] = useState('');
   const [date, setDate] = useState(initialDate ?? '');
   const [points, setPoints] = useState<Point[]>();
@@ -59,6 +64,7 @@ function Editor({ initialDate, onSaved }: EditorProps) {
   const current = library.data?.find(item => item.scenario_id === selected) ?? library.data?.[0];
 
   function change(next: Row[]) {
+    setMissingName(false);
     setRows(next);
     setPoints(undefined);
     setSaved(false);
@@ -106,14 +112,19 @@ function Editor({ initialDate, onSaved }: EditorProps) {
       } else if (action === 'save' && points && name.trim()) {
         const result = await requestCase1<SavedScenario>(endpoint, signal,
           { buckets: toBuckets(rows), name: name.trim(), curve_date: date || undefined });
-        setNote('Сценарий «' + result.name + '» сохранён в IRRBB Monitor на ' + formatDate(result.curve_date) + '.');
+        setNote('Сценарий «' + result.name + '» сохранён в IRRBB Monitor на ' + formatDate(result.curve_date)
+          + '. Мы выбрали его в поле «Дополнительный сценарий» ниже. Запустите расчёт портфеля.');
         setSaved(true);
-        onSaved(result.scenario_id);
+        onSaved(result);
         setSelected(result.scenario_id);
         library.retry();
       }
     } catch (e) {
-      setError(e instanceof DOMException ? 'Сервис не ответил вовремя. Проверьте список сценариев.' : case1Error(e));
+      if (action === 'save' && (e instanceof TypeError || e instanceof DOMException)) {
+        setError('Не удалось подтвердить сохранение. Проверьте список в IRRBB Monitor перед повторной отправкой.');
+      } else {
+        setError(e instanceof DOMException ? 'Сервис не ответил вовремя. Повторите запрос позже.' : case1Error(e));
+      }
     } finally { setBusy(''); }
   }
 
@@ -172,19 +183,34 @@ function Editor({ initialDate, onSaved }: EditorProps) {
     <div className={p.actions}>
       <button className={s.actionLink} disabled={rows.length >= 100} onClick={() => insert(rows.length)}><Plus size={15} />Добавить интервал</button>
       <button className={p.submit} onClick={() => void run('preview')}>Рассчитать кривую</button>
+      <span className={styles.hint}>Последний интервал должен покрывать срок всех платежей.</span>
     </div>
-    {points && <div className={styles.source}>
-      <label>Название сценария<input value={name} maxLength={120} placeholder="Мой сценарий"
-        onChange={e => { setName(e.target.value); setSaved(false); setNote(''); setError(''); }} /></label>
-      <label>Дата кривой<input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={e => { setDate(e.target.value); setSaved(false); setNote(''); setError(''); }} /></label>
-      <button className={s.actionLink} disabled={saved || !name.trim()} onClick={() => void run('save')}>
-        <Save size={15} />Сохранить в IRRBB Monitor</button>
-      <span>Без даты — на сегодня. Копия будет видна всем пользователям сервиса.</span>
-    </div>}
+    {points && <form className={styles.save} onSubmit={event => {
+      event.preventDefault();
+      if (busy || saved) return;
+      if (!name.trim()) {
+        setMissingName(true);
+        nameInput.current?.focus();
+        return;
+      }
+      void run('save');
+    }}>
+      <div className={styles.source}>
+        <label>Название сценария<input ref={nameInput} value={name} maxLength={120} placeholder="Введите название"
+          aria-required="true" aria-invalid={missingName} aria-describedby={missingName ? nameErrorId : undefined}
+          onChange={e => { setName(e.target.value); setMissingName(false); setSaved(false); setNote(''); setError(''); }} /></label>
+        <label>Дата кривой<input type="date" min="0001-01-01" max="9999-12-31" value={date}
+          onChange={e => { setDate(e.target.value); setSaved(false); setNote(''); setError(''); }} /></label>
+        <button type="submit" className={s.actionLink} disabled={saved}>
+          {saved ? <><Check size={15} />Сохранено</> : <><Save size={15} />Сохранить в IRRBB Monitor</>}</button>
+      </div>
+      {missingName && <span id={nameErrorId} className={styles.error} role="alert">Введите название сценария для сохранения.</span>}
+      {!saved && <span className={styles.hint}>{!date && 'Без даты используем сегодняшний день. '}
+        Сценарий будет виден всем в IRRBB Monitor. После сохранения он добавится к кривым MOEX в форме ниже.</span>}
+    </form>}
     {busy && <div role="status">{busy === 'save' ? 'Сохраняем…' : busy === 'load' ? 'Загружаем…' : 'Рассчитываем…'}</div>}
     {error && <div className={styles.error} role="alert">{error}</div>}
     {note && <div role="status">{note}</div>}
-    <div className={styles.hint}>Для расчёта портфеля сохраните кривую и выберите её в поле «Дополнительный сценарий». Последний интервал должен покрывать срок всех платежей.</div>
   </fieldset>;
 }
 

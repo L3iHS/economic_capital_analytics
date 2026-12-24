@@ -2,6 +2,7 @@ import SelectField from './components/SelectField';
 import { useState } from 'react';
 import { FileUp } from 'lucide-react';
 import { usePortfolioUpload } from './data/usePortfolioUpload';
+import type { UploadCurve } from './data/usePortfolioCurve';
 import CurvePreview from './components/CurvePreview';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
@@ -31,11 +32,12 @@ function SnapshotInput({ tag, period, label, changeDate }: {
   </div>;
 }
 
-export default function PortfolioUpload({ portfolio, busy, onStart, savedId }: {
-  savedId?: string;
+export default function PortfolioUpload({ portfolio, busy, onStart, curve }: {
+  curve: UploadCurve;
   portfolio?: string; busy: boolean; onStart: (id: string, portfolio: string) => void;
 }) {
-  const { dates, changeDate, submitting, error, valuation, setValuation, submit, choice, setChoice } = usePortfolioUpload(onStart);
+  const { dates, changeDate, submitting, error, submit } = usePortfolioUpload(onStart, curve);
+  const { valuation, setValuation, choice, setChoice, savedId } = curve;
 
   return <section className={p.panel} aria-labelledby="portfolio-upload">
     <h2 className={s.sectionTitle} id="portfolio-upload">Загрузить отчётные срезы</h2>
@@ -48,7 +50,7 @@ export default function PortfolioUpload({ portfolio, busy, onStart, savedId }: {
             <small id="portfolio-id-format">Латинские буквы, цифры, дефис и подчёркивание</small>
           </label>
           <label>Кривые дисконтирования
-            <SelectField name="valuation" value={valuation} onValueChange={setValuation}>
+            <SelectField name="valuation" value={valuation} onValueChange={value => setValuation(value === 'reference' ? 'reference' : 'team2')}>
               <option value="team2">MOEX</option>
               <option value="reference">Контрольные кривые Excel</option>
             </SelectField>

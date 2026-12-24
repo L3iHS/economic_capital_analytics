@@ -2,7 +2,8 @@ import SelectField from './components/SelectField';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { creditPortfolio, generatorRunKey, requestCase1, runPath } from './data/case1';
-import type { CustomSelection, Parameters, PortfolioOptions, Run } from './data/case1';
+import type { Parameters, PortfolioOptions, Run } from './data/case1';
+import { usePortfolioCurve } from './data/usePortfolioCurve';
 import { case1Error } from './data/useCase1Resource';
 import PortfolioSettings from './PortfolioSettings';
 import s from './App.module.css';
@@ -17,12 +18,10 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
   onOpenRun: (id: string) => void; appearance?: typeof standard;
 }) {
   const { s, p, PortfolioSettings, SelectField } = appearance;
-  const [savedId, setSavedId] = useState<string>();
-  const [choice, setChoice] = useState<CustomSelection>();
+  const { savedId, selectSaved, choice, setChoice, valuation, setValuation } = usePortfolioCurve<'flat'>();
   const [form, setForm] = useState(defaults);
   const [portfolio, setPortfolio] = useState<PortfolioOptions>(creditPortfolio);
   const [settingsKey, setSettingsKey] = useState(0);
-  const [valuation, setValuation] = useState<'team2' | 'flat'>('team2');
   const [id, setId] = useState(() => sessionStorage.getItem(generatorRunKey));
   const [run, setRun] = useState<Run>();
   const [submitting, setSubmitting] = useState(false);
@@ -59,7 +58,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
     }
     void poll(id);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [id, retry]);
+  }, [id, retry, setChoice, setValuation]);
 
   function change(key: keyof typeof defaults, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -95,7 +94,7 @@ export default function SyntheticPortfolio({ onOpenRun, appearance = standard }:
 
   return <div className={p.layout}>
     <h1 className={s.title}>Генератор портфеля</h1>
-    <CurveEditor onSaved={setSavedId} initialDate={form.after_date} />
+    <CurveEditor onSaved={selectSaved} initialDate={form.after_date} />
     <form className={p.panel} onSubmit={(event) => { void submit(event); }}>
       <fieldset className={p.fields} disabled={busy}>
         <div className={p.fieldsRow}>

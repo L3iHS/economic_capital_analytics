@@ -1,17 +1,16 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { CustomSelection } from './case1';
+import type { UploadCurve } from './usePortfolioCurve';
 import { requestCase1 } from './case1';
 import { case1Error } from './useCase1Resource';
 
 const maxBytes = 4 * 1024 * 1024;
 
-export function usePortfolioUpload(onStart: (id: string, portfolio: string) => void) {
-  const [choice, setChoice] = useState<CustomSelection>();
+export function usePortfolioUpload(onStart: (id: string, portfolio: string) => void, curve: UploadCurve) {
+  const { valuation, setValuation, choice, setChoice } = curve;
   const [dates, setDates] = useState({ before: '', after: '' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [valuation, setValuation] = useState('team2');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,5 +53,5 @@ export function usePortfolioUpload(onStart: (id: string, portfolio: string) => v
     setDates((previous) => ({ ...previous, [period]: value }));
   }
 
-  return { choice, setChoice, dates, changeDate, submitting, error, valuation, setValuation, submit };
+  return { dates, changeDate, submitting, error, submit };
 }

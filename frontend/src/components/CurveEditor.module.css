@@ -47,6 +47,10 @@ details[open] > .summary svg:last-child { transform: rotate(180deg); }
 .tabs button:hover, .controls button:enabled:hover { background: var(--color-hover); color: var(--color-text); }
 .tabs button[aria-pressed=true] { color: var(--color-accent); background: var(--color-accent-surface); }
 .source { align-items: flex-end; max-width: 100%; }
+.save { display: grid; gap: 6px; min-width: 0; }
+.save input[aria-invalid=true] { border-color: var(--color-negative); }
+.save input::placeholder { color: var(--color-secondary); }
+.editor [role=status] { overflow-wrap: anywhere; }
 .source label { display: grid; gap: 4px; min-width: 0; max-width: min(100%, 370px); }
 .source label, .sources > span, .source > span, .hint, .titles, .row span {
   color: var(--color-secondary);
