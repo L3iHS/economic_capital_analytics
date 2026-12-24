@@ -41,6 +41,8 @@ export interface ModelQuality {
 }
 
 export interface AnalysisResult {
+  run_id?: string;
+  scenario: string;
   method: Method;
   history: Transition[];
   gaps: { before: string; after: string }[];

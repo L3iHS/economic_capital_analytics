@@ -18,17 +18,20 @@ import layout from './PortfolioDynamics.module.css';
 export type OpenDeals = (runId: string, scenario: string, dealId?: string, portfolio?: string) => void;
 
 function DealPreview({ run, scenario, stress, onOpenDeals }: { run: Run; scenario: string; stress?: string; onOpenDeals: OpenDeals }) {
-  const { data, error, retry } = useCase1Resource<DealPage>(`${runPath(run.id)}/deals?limit=5`);
+  const { data, error, retry } = useCase1Resource<Pick<DealPage, 'items'>>(`${runPath(run.id)}/leading-deals?scenario=${encodeURIComponent(scenario)}`);
   const profile = run.parameters.input === 'uploaded' ? run.parameters.portfolio_id : undefined;
   return <section className={p.panel} aria-labelledby="portfolio-deal-preview">
     <div className={p.actions}>
-      <h2 className={s.sectionTitle} id="portfolio-deal-preview" tabIndex={-1}>Сделки</h2>
+      <h2 className={s.sectionTitle} id="portfolio-deal-preview" tabIndex={-1}>
+        Сделки с наибольшим вкладом в {stress ? 'ΔdNPV' : 'ΔPV'}
+      </h2>
       <button className={s.retryButton} type="button" onClick={() => onOpenDeals(run.id, scenario, undefined, profile)}>Все сделки</button>
     </div>
     {error && <LoadError error={error} retry={retry} />}
     {!data && !error && <p role="status">Загрузка сделок…</p>}
-    {data && <DealTable deals={data.items} scenario={scenario} stress={stress}
-      onSelect={(dealId) => onOpenDeals(run.id, scenario, dealId, profile)} />}
+    {data && (data.items.length === 0 ? <p>Нет сделок с ненулевым изменением.</p>
+      : <DealTable deals={data.items} scenario={scenario} stress={stress}
+        onSelect={(dealId) => onOpenDeals(run.id, scenario, dealId, profile)} />)}
   </section>;
 }
 
@@ -97,7 +100,7 @@ export default function PortfolioComparison({ run, scenario, onScenario, renderH
           {generated && <p>Синтетический портфель · начальное число {parameters.seed}</p>}
           {market && <p>Котировки MOEX {formatDate(market.source_before.curve_date)} {market.source_before.quote_time}
             {' и '}{formatDate(market.source_after.curve_date)} {market.source_after.quote_time}</p>}
-          {reference && <p>Контрольный расчёт {formatDate(reference.reference_date)} · {reference.file}</p>}
+          {reference && <p>Контрольные кривые на {formatDate(reference.reference_date)}</p>}
         </details>}
       </div>
     </section>

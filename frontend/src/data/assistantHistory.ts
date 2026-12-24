@@ -4,18 +4,36 @@ import type { AssistantContext, AssistantTurn } from './assistant';
 const storageKey = 'ecap-assistant-v1';
 const maxThreads = 10;
 const maxTurns = 12;
+type Threads = Map<string, AssistantTurn[]>;
 
 export function threadKey(context: AssistantContext) {
   return JSON.stringify(context, Object.keys(context).sort());
 }
 
-export function saveReply(previous: Map<string, AssistantTurn[]>, key: string, turn: AssistantTurn) {
+// The original, unsuffixed chat remains readable after the update. JSON escapes
+// line breaks, so the separator cannot occur inside a serialized selection.
+export function newThreadKey(contextKey: string) {
+  return `${contextKey}\n${crypto.randomUUID()}`;
+}
+
+export function threadsFor(threads: Threads, contextKey: string) {
+  return [...threads.keys()].filter(key => key === contextKey || key.startsWith(contextKey + '\n')).reverse();
+}
+
+// Order by selection, not by response time. A slow reply belongs to the chat
+// that sent the request even when the user has since started a new chat.
+export function selectThread(previous: Threads, key: string) {
   const next = new Map(previous);
-  const history = previous.get(key) ?? [];
   next.delete(key);
-  next.set(key, [...history, turn].slice(-maxTurns));
+  next.set(key, previous.get(key) ?? []);
   if (next.size > maxThreads) next.delete(next.keys().next().value!);
   return next;
+}
+
+export function saveReply(previous: Threads, key: string, turn: AssistantTurn) {
+  const history = previous.get(key);
+  if (!history) return previous;
+  return new Map(previous).set(key, [...history, turn].slice(-maxTurns));
 }
 
 function validTurn(turn: AssistantTurn) {

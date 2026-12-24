@@ -2,32 +2,17 @@
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from heapq import nsmallest
-import json
 import re
 
 from .assistant_contract import Screen
 from .assistant_evidence import LABELS, MissingEvidence, as_evidence, money, portfolio_name, values
 from .assistant_knowledge import Evidence
-from .case1.comparison import Snapshot
-from .case1.dnpv_analysis import curve_pairs, direct_pair
+from .case1.deal_analysis import DealDataError, deal_changes, deal_factors, rank_changes, saved_curves, saved_quotes
 from .case1.dnpv_analysis_api import analysis_series, selected_period
-from .case1.history import restore_schedule
 from .case1.payment_overview import PaymentOverview
-from .valuation.market_curves import _parse_snapshot
 
 _RANK = {"absolute": "изменение", "negative": "снижение", "positive": "рост"}
 _PV_EFFECTS = ("settled_payments_effect", "time_effect", "recalculation_effect", "curve_effect")
-
-
-def _rank(items, direction, limit):
-    def candidates():
-        for key, raw in items:
-            value = Decimal(str(raw))
-            if value and (direction == "absolute" or (value > 0) == (direction == "positive")):
-                yield key, value
-
-    return nsmallest(limit, candidates(), key=lambda row: (-abs(row[1]), int(row[0]) if row[0].isdigit() else row[0]))
 
 
 def _result(ctx, label, text, deal_id=None, meaning=None):
@@ -72,7 +57,7 @@ def stress_results(store, ctx, plan):
     stresses = summary.get("dnpv") or {}
     if not stresses or not stresses.keys() <= names.keys():
         raise MissingEvidence("В этом расчёте нет полного набора стрессовых оценок.")
-    ranked = _rank(((key, item[plan.point]) for key, item in stresses.items()), plan.direction, plan.limit)
+    ranked = rank_changes(((key, item[plan.point]) for key, item in stresses.items()), plan.direction, plan.limit)
     if not ranked:
         raise MissingEvidence("Нет ненулевых результатов с таким направлением изменения.")
     a, b = run["parameters"]["before_date"], run["parameters"]["after_date"]
@@ -99,76 +84,6 @@ def _analysis(store, ctx, group):
     return data, series["scenarios"][ctx.scenario], series["currency"]
 
 
-def _quotes(store, run, period):
-    # A comparison may refer to two distinct uploads. Resolve each original snapshot.
-    ref = run["parameters"].get("snapshots", {}).get(period)
-    source_id, side = (ref["run"], ref["period"]) if ref else (run["id"], period)
-    if ref:
-        source = store.get(source_id)
-        if (not source or source["status"] != "completed" or not source["summary"]
-                or source["parameters"].get("portfolio_id") != run["parameters"].get("portfolio_id")
-                or source["summary"].get("history_series") != run["summary"].get("history_series")
-                or source["parameters"][f"{side}_date"] != run["parameters"][f"{period}_date"]):
-            raise MissingEvidence("По этой дате нет подтверждённого источника кривой.")
-    path = store.directory / source_id / "curves.json"
-    if not path.exists():
-        return None
-    source = json.loads(path.read_text(encoding="utf-8"), parse_float=Decimal)[side]
-    day = run["parameters"][f"{period}_date"]
-    return _parse_snapshot({"date_from": day, "date_to": day, "snapshots": [source], "missing_dates": []},
-                           date.fromisoformat(day))
-
-
-def _curves(store, run, period):
-    if (store.directory / run["id"] / "valuation-curves.json").exists():
-        return store.snapshot_curves(run["id"], period)
-    snapshot = _quotes(store, run, period)
-    if not snapshot:
-        raise MissingEvidence("У расчёта нет сохранённых кривых для разложения по сделке.")
-    method = "linear_df" if run["summary"]["market"].get("valuation_source") == "team1" else "exact"
-    return {curve.id: replace(curve, method=method) for curve in snapshot.curves}
-
-
-def _one_deal(store, run, scenario, deal_id):
-    """Reuse the direct method for a single ID when a run stored only its total change."""
-    deal = store.deal(run["id"], int(deal_id))
-    if not deal:
-        raise MissingEvidence(f"Сделки ID {deal_id} нет в выбранном расчёте.")
-    snapshots = []
-    for side in ("before", "after"):
-        record = deal["payments"][side]
-        day = date.fromisoformat(run["parameters"][f"{side}_date"])
-        schedules = {deal_id: restore_schedule(record)} if record else {}
-        npv = None
-        if (run["summary"].get("market") or {}).get("valuation_source") == "team1":
-            npv = {deal_id: record["npv"]} if record else {}
-        snapshots.append(Snapshot(day, "", {"cashflows_generated": 0}, schedules, npv))
-    old, new = snapshots
-    curves = curve_pairs(_curves(store, run, "before"), _curves(store, run, "after"), scenario)
-    return direct_pair(old.report_date, new.report_date, scenario, curves, [(0, old, new)],
-                       count=1, batch_size=1, details=False)
-
-
-def _deal_changes(store, run, scenario, metric):
-    if scenario:
-        group, field = ("$.dnpv", "$.delta") if metric == "dNPV" else ("$.scenarios", "$.delta_pv")
-        sql = """SELECT d.deal_id, json_extract(v.value, ?) AS delta FROM deals AS d
-                 LEFT JOIN json_each(d.summary, ?) AS v ON v.key = ? WHERE d.run_id = ?"""
-        params = (field, group, scenario, run["id"])
-    else:
-        sql = "SELECT deal_id, json_extract(summary, '$.delta_pv') AS delta FROM deals WHERE run_id = ?"
-        params = (run["id"],)
-    seen = 0
-    with store.connect() as db:
-        for row in db.execute(sql, params):
-            if row["delta"] is None:
-                raise MissingEvidence("Часть сделок не оценена для этого сценария. Полный рейтинг недоступен.")
-            seen += 1
-            yield str(row["deal_id"]), row["delta"]
-    if not seen or (run.get("processed") and seen != run["processed"]):
-        raise MissingEvidence("Для рейтинга нужен полный список сделок этого расчёта.")
-
-
 def _term_text(label):
     unit = {"d": "дн.", "m": "мес.", "y": "г."}[label[-1]]
     return f"{label[:-1].replace('.', ',')} {unit}"
@@ -176,7 +91,7 @@ def _term_text(label):
 
 def _curve(store, run, ctx, term):
     period = ctx.payment_period or "after"
-    snapshot = _quotes(store, run, period)
+    snapshot = saved_quotes(store, run, period)
     if not snapshot:
         raise MissingEvidence("У этого расчёта нет сохранённых котировок MOEX.")
     data = snapshot.preview()
@@ -204,7 +119,7 @@ def _payments(store, run, ctx, deal_id, term):
         page = store.deal_payments(run["id"], int(deal_id), side, 0, None)
         if not page or page["closed"]:
             raise MissingEvidence(f"График отсутствует для сделки ID {deal_id} на {day}.")
-        grid = next(iter(_curves(store, run, side).values())).buckets if term else ()
+        grid = next(iter(saved_curves(store, run, side).values())).buckets if term else ()
         overview = PaymentOverview(date.fromisoformat(day), grid)
         for row in page["items"]:
             overview.add(page["currency"], date.fromisoformat(row["date"]), Decimal(row["principal"]), Decimal(row["interest"]))
@@ -252,11 +167,8 @@ def _saved_data(store, run, ctx, metric, deal_id, tool):
         key = "shapley" if deal_id or ctx.view == "factors" else "factors"
         result = {"dnpv_before": row["before"], "dnpv_after": row["after"], "delta": row["delta"],
                   "contributions": row.get(key), "interactions": row.get("interactions")}
-        if deal_id and not row.get("shapley") and tool in ("deal_factors", "factors", "interactions"):
-            detail = _one_deal(store, run, ctx.scenario, deal_id)
-            if Decimal(detail["delta"]) != Decimal(row["delta"]):
-                raise MissingEvidence("Не удалось подтвердить разложение сохранённой оценки по сделке.")
-            result.update(detail)
+        if deal_id and tool in ("deal_factors", "factors", "interactions"):
+            result.update(deal_factors(store, run, ctx.scenario, deal_id, row))
     return result, title, summary["currency"]
 
 
@@ -302,7 +214,7 @@ def _read(store, ctx, tool, deal_id, direction, limit, term, metric):
     if tool == "deals":
         label = "Сделки"
         items = (((str(r["deal_id"]), r["delta"]) for r in data["deals"]) if not run else
-                 _deal_changes(store, run, ctx.scenario, metric))
+                 deal_changes(store, run, ctx.scenario, metric))
     elif tool == "interactions":
         label = "Взаимодействия факторов"
         if data.get("interactions") is None:
@@ -325,7 +237,7 @@ def _read(store, ctx, tool, deal_id, direction, limit, term, metric):
         if not deal_id:
             note += (f"Прогноз изменился на {money(data['predicted_delta'])} {currency}. "
                      f"Разница между фактом и прогнозом {money(data['residual'])} {currency}.")
-    ranked = _rank(items, direction, limit)
+    ranked = rank_changes(items, direction, limit)
     subject = f"По сделке ID {deal_id}" if deal_id else "По всему портфелю"
     context = f"{subject} изменение {metric} составило {money(data['delta'])} {currency}."
     lines = []
@@ -390,6 +302,8 @@ def portfolio_tool(store, ctx: Screen, tool: str, *, deal_id: str | None = None,
         tool = "change"
     try:
         return _read(store, ctx, tool, deal_id, direction, limit, term, metric)
+    except DealDataError as exc:
+        raise MissingEvidence(str(exc)) from exc
     except MissingEvidence:
         raise
     except (OSError, ValueError, LookupError, TypeError, ArithmeticError, ImportError) as exc:

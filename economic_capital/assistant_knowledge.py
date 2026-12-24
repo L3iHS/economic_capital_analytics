@@ -77,7 +77,7 @@ DOCUMENTS = {
         "Почему сумма вкладов факторов не сходится с итогом", "Новые и выбывшие сделки", "Как найти вклад по сделке",
     }),
     "schedule": ("docs/development/portfolio-dnpv.md", "Как читать график платежей", {"Как читать график платежей"}),
-    "valuation": (_GUIDE, "Правила расчёта PV", {"Анализ сделки и разложение изменения PV",
+    "valuation": (_GUIDE, "Правила расчёта PV", {"Разложение изменения PV по сделке",
                                                "Коэффициент дисконтирования DF", "Интерполяция между узлами"}),
     "discounting": ("docs/learning/cashflows/discounting.md", "Дисконтирование", {"Дисконтирование: сколько стоят будущие платежи"}),
     "payments": ("docs/learning/cashflows/payments.md", "Графики платежей", {"Три способа погашения"}),
@@ -175,7 +175,7 @@ def terms(text: str) -> set[str]:
 _RELEVANT = {
     "data": {"inputs", "curves"}, "generator": {"generator", "curves"},
     "overview": {"overview", "dnpv"}, "factors": {"dnpv", "factors"},
-    "deals": {"terms", "schedule", "payments"}, "deal": {"valuation", "payments", "discounting"},
+    "deals": {"terms", "schedule", "payments", "valuation"}, "deal": {"valuation", "payments", "discounting"},
 }
 
 

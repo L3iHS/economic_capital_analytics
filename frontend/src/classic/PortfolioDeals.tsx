@@ -1,5 +1,7 @@
+import DealAssessment from '../components/DealAssessment';
+import { focusDeal, useInitialDealFocus } from '../focusDeal';
 import SelectField from './components/SelectField';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ReportAssistantContext } from '../data/assistant';
 import { initialPortfolioRunId, runPath } from '../data/case1';
@@ -10,7 +12,7 @@ import { useCase1Resource } from '../data/useCase1Resource';
 import { usePortfolioPayments } from '../data/usePortfolioPayments';
 import { currencyAmount, displayCurveName } from '../domain/portfolio';
 import { formatDate } from '../domain/sensitivity';
-import { DealTable, DnpvMetrics, Effects, LoadError, PageControls, ReportDateSelect } from './PortfolioTables';
+import { DealTable, LoadError, PageControls, ReportDateSelect } from './PortfolioTables';
 import PortfolioPayments from './PortfolioPayments';
 import s from './App.module.css';
 import p from './SyntheticPortfolio.module.css';
@@ -22,10 +24,9 @@ function validDealId(value: string) {
   return /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
-function DealPayments({ run, id, scenario, stress, period, onPeriod }: {
-  run: Run; id: string; scenario: string; stress?: string; period: PaymentPeriod; onPeriod: (period: PaymentPeriod) => void;
+function DealPayments({ run, id, scenario, listReady, period, onPeriod }: {
+  run: Run; id: string; scenario: string; listReady: boolean; period: PaymentPeriod; onPeriod: (period: PaymentPeriod) => void;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
   const [offset, setOffset] = useState(0);
   const path = `${runPath(run.id)}/deals/${encodeURIComponent(id)}/payments`;
   const { data: page, error, retry, previous } = useCase1Resource<DealPaymentPage>(
@@ -34,12 +35,13 @@ function DealPayments({ run, id, scenario, stress, period, onPeriod }: {
   const total = page?.total ?? (previous?.path.startsWith(`${path}?period=${period}&`) ? previous.data?.total : undefined);
   const date = period === 'before' ? run.parameters.before_date : run.parameters.after_date;
   const currency = page?.currency;
-  const dnpv = stress && page?.summary.dnpv?.[stress];
+  const curve = (run.summary?.market ?? run.summary?.curve_source)?.scenarios?.[scenario];
 
-  useEffect(() => { heading.current?.focus(); }, []);
+  useInitialDealFocus(listReady && Boolean(page || error));
 
   return <section className={p.panel} aria-labelledby="selected-deal" aria-busy={!page && !error}>
-    <h2 className={s.sectionTitle} id="selected-deal" ref={heading} tabIndex={-1}>Сделка №{id}</h2>
+    <h2 className={s.sectionTitle} id="selected-deal" tabIndex={-1}>Сделка №{id}</h2>
+    {curve && <p className={layout.context}>{displayCurveName(curve)}</p>}
     <div className={`${p.fieldsRow} ${layout.dealToolbar}`}>
       <ReportDateSelect run={run} period={period} onChange={(next) => { onPeriod(next); setOffset(0); }} />
       {page && !page.closed && page.total > 0 && <a className={p.download} href={`${path}.csv?period=${period}`} download>
@@ -51,9 +53,7 @@ function DealPayments({ run, id, scenario, stress, period, onPeriod }: {
     {error && <LoadError error={error} retry={retry} />}
     {!page && !error && <p role="status">Загрузка платежей…</p>}
     {page && <>
-      <Effects change={page.summary.scenarios?.[scenario] ?? page.summary}
-        market={Boolean(run.summary?.market || run.summary?.curve_source)} />
-      {dnpv && <DnpvMetrics change={dnpv} parameters={run.parameters} />}
+      <DealAssessment run={run} deal={page.summary} scenario={scenario} />
       {page.closed ? <p>На {formatDate(date)} {run.parameters.input === 'uploaded' ? 'сделки нет в портфеле.' : 'сделка закрыта.'}</p>
         : !page.total ? <p>На эту отчётную дату будущих платежей нет.</p>
           : currency && <div className={`${p.tableScroll} ${p.paymentRows}`} role="region"
@@ -105,7 +105,7 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
 
   function selectDeal(id: string) {
     onContext(context, id);
-    if (id === selected) document.getElementById('selected-deal')?.focus();
+    if (id === selected) focusDeal();
   }
 
   function findDeal(event: FormEvent<HTMLFormElement>) {
@@ -117,6 +117,7 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
     }
     setSearchError('');
     setOffset(0);
+    if (selected && selected !== id) onContext(context);
     setFilter(id);
   }
 
@@ -152,7 +153,7 @@ function CompletedDeals({ run, selected, scenario, onContext, reportAssistantCon
           onSelect={selectDeal} /> : <p>{filter ? `Сделка №${filter} не найдена.` : 'На этой странице нет сделок.'}</p>)}
       </div>
     </section>
-    {selected && <DealPayments key={selected} run={run} id={selected} scenario={scenario} stress={stress}
+    {selected && <DealPayments key={selected} run={run} id={selected} scenario={scenario} listReady={Boolean(page || error)}
       period={dealPeriod} onPeriod={(period) => setDealDate({ id: selected, period })} />}
     <PortfolioPayments run={run} period={portfolioPeriod} onPeriod={setPortfolioPeriod} payments={payments} />
   </>;

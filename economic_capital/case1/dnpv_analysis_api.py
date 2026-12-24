@@ -60,7 +60,7 @@ def create_dnpv_router() -> APIRouter:
     @router.get("/sources")
     def sources(request: Request, portfolio: str = Query(PORTFOLIO, max_length=64)):
         store = request.app.state.store
-        series = analysis_series(store, portfolio)
+        series = analysis_series(store, portfolio) if portfolio else []
         return {
             "portfolios": [{"id": PORTFOLIO, "label": "Синтетический портфель · 2024", "model": True}, *[
                 {"id": key, "label": key, "model": False} for key in store.portfolio_ids() if key != PORTFOLIO
@@ -105,8 +105,14 @@ def create_dnpv_router() -> APIRouter:
             raise HTTPException(503, "Для расчёта установите зависимости проекта с опцией dnpv-model.") from error
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
+        # A pair assembled from different uploads has no single archived deal page.
+        source = {}
+        if "points" in series:
+            old, new = series["points"][first], series["points"][second]
+            if old["run"] == new["run"] and old["period"] == "before" and new["period"] == "after":
+                source["run_id"] = old["run"]
         return {
-            "method": method, "scenario": scenario, "currency": series["currency"],
+            **source, "method": method, "scenario": scenario, "currency": series["currency"],
             "selected": selected, "history": history,
             "gaps": gaps,
         }

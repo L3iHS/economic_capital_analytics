@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { deriveOverview, formatValue } from '../domain/analysis';
+import { factorLabel } from '../data/dnpvAnalysis';
+import type { AnalysisResult } from '../data/dnpvAnalysis';
 import { formatSignedRub } from '../domain/sensitivity';
 import { chartScale } from './chartScale';
 import s from './WaterfallChart.module.css';
@@ -24,7 +25,7 @@ function labelLines(label: string, space: number) {
 }
 
 export default function WaterfallChart({ result, selectedKey, onSelect }: {
-  result: Parameters<typeof deriveOverview>[0]; selectedKey: string | null; onSelect: (key: string) => void;
+  result: AnalysisResult['selected']; selectedKey: string | null; onSelect: (key: string) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -39,9 +40,16 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
     return () => observer.disconnect();
   }, []);
 
-  const { delta } = deriveOverview(result);
-  const changes = result.factors.map(({ id, name, value }) => ({ id, key: `factor:${id}`, name, value }));
-  if (result.residual) changes.push({ id: 'residual', key: 'residual', name: 'Остаток', value: result.residual });
+  const delta = Number(result.delta);
+  const changes = Object.entries(result.contributions)
+    .filter(([, value]) => Number(value) !== 0)
+    .map(([id, value]) => ({ id, key: 'factor:' + id, name: factorLabel(id), value: Number(value) }));
+  if (Number(result.residual)) {
+    changes.push({ id: 'residual', key: 'residual', name: 'Остаток модели', value: Number(result.residual) });
+  }
+  if (Number(result.rounding)) {
+    changes.push({ id: 'rounding', key: 'rounding', name: 'Округление', value: Number(result.rounding) });
+  }
   let balance = 0;
   const steps = [{ id: 'start', key: 'start', name: 'Начало', value: 0, start: 0, end: 0 }];
   for (const change of changes) {
@@ -49,12 +57,12 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
     balance += change.value;
     steps.push({ ...change, start, end: balance });
   }
-  steps.push({ id: 'total', key: 'total', name: 'Итого', value: delta ?? balance, start: 0, end: delta ?? balance });
+  steps.push({ id: 'total', key: 'total', name: 'Итого', value: delta, start: 0, end: delta });
 
   const scale = chartScale(steps.flatMap(({ start, end }) => [start, end]), 4);
   const extent = Math.max(-scale.low, scale.high);
   const unit = extent >= 1e9 ? 1e9 : extent >= 1e6 ? 1e6 : extent >= 1e3 ? 1e3 : 1;
-  const currency = result.metric.unit;
+  const currency = '₽';
   const unitLabel = unit === 1e9 ? `млрд ${currency}` : unit === 1e6 ? `млн ${currency}`
     : unit === 1e3 ? `тыс. ${currency}` : currency;
   const { width, height } = size;
@@ -68,10 +76,9 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
   const hoverIndex = steps.findIndex((step) => step.key === hovered);
   const hoverStep = steps[hoverIndex];
   const hoverY = hoverStep ? Math.min(y(hoverStep.start), y(hoverStep.end)) : 0;
-  const exact = (value: number) => currency === '₽' ? formatSignedRub(value) : formatValue(value);
 
   return <div ref={frame} className={s.chart}
-    role="img" aria-label={`Разложение изменения ${result.metric.name}. Для выбора фактора клавиатурой используйте таблицу.`}>
+    role="img" aria-label="Разложение изменения dNPV. Для выбора фактора клавиатурой используйте таблицу.">
     {width > 75 && height > 75 && <svg width={width} height={height} aria-hidden="true">
       <text x={0} y={11} className={s.axisLabel}>{unitLabel}</text>
       {scale.ticks.map((tick) => <g key={tick}>
@@ -84,19 +91,19 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
         const barBottom = Math.max(y(start), y(end));
         const lines = labelLines(band < 82 ? shortNames[id] ?? name : name, band);
         const factor = key.startsWith('factor:');
-        return <g key={key} className={s.step} data-factor={factor} data-selected={selectedKey === key}
+        return <g key={key} className={s.step} data-factor={factor} data-selected={factor && selectedKey === id}
           data-hovered={hovered === key} onPointerEnter={(event) => {
             if (event.pointerType !== 'touch') setHovered(key);
-          }} onPointerLeave={() => setHovered(undefined)} onClick={factor ? () => onSelect(key) : undefined}>
+          }} onPointerLeave={() => setHovered(undefined)} onClick={factor ? () => onSelect(id) : undefined}>
           <rect className={s.highlight} x={x - band / 2 + 2} y={top - 4} rx={7}
             width={Math.max(0, band - 4)} height={bottom - top + 8} />
           {index < steps.length - 1 && <line className={s.connector} x1={x + barWidth / 2}
             x2={x + band - barWidth / 2} y1={y(end)} y2={y(end)} />}
-          {value !== 0 && <rect className={s.bar} data-tone={id === 'total' || id === 'residual' ? id : value < 0 ? 'negative' : 'positive'}
+          {value !== 0 && <rect className={s.bar} data-tone={id === 'total' ? 'total' : !factor ? 'residual' : value < 0 ? 'negative' : 'positive'}
             x={x - barWidth / 2} y={barTop} width={barWidth} height={Math.max(2, barBottom - barTop)} rx={4} />}
           {band > 45 && <text className={s.value} x={x}
             y={value < 0 && barBottom < bottom - 17 ? barBottom + 15 : barTop - 7} textAnchor="middle">
-            {band >= 114 || Math.abs(value) < 1000 ? exact(value) : compactNumber.format(value)}
+            {band >= 114 || Math.abs(value) < 1000 ? formatSignedRub(value) : compactNumber.format(value)}
           </text>}
           <text className={s.category} x={x} y={bottom + 17} textAnchor="middle">
             {lines.map((line, j) => <tspan key={j} x={x} dy={j ? 12 : 0}>{line}</tspan>)}
@@ -109,8 +116,8 @@ export default function WaterfallChart({ result, selectedKey, onSelect }: {
       '--point-y': `${hoverY < 62 ? hoverY + 12 : hoverY - 9}px`,
     } as CSSProperties}>
       <strong>{hoverStep.name}</strong>
-      <span>{exact(hoverStep.value)} {currency}</span>
+      <span>{formatSignedRub(hoverStep.value)} {currency}</span>
     </div>}
-    <span className={s.srOnly}>Изменение: {formatValue(delta)} {currency}</span>
+    <span className={s.srOnly}>Изменение {formatSignedRub(delta)} {currency}</span>
   </div>;
 }

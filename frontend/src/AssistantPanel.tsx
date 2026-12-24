@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { ArrowRight, ArrowUp, ChevronRight, LoaderCircle, Sparkles, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, ChevronRight, History, LoaderCircle, SquarePen, X } from 'lucide-react';
 import { askAssistant, assistantQuestionLimit, sourceLink } from './data/assistant';
 import type { AssistantContext, AssistantReply, AssistantTurn, AssistantView } from './data/assistant';
-import { readThreads, saveReply, threadKey, writeThreads } from './data/assistantHistory';
+import { newThreadKey, readThreads, saveReply, selectThread, threadKey, threadsFor, writeThreads } from './data/assistantHistory';
 import s from './AssistantPanel.module.css';
 
 const questions: Record<AssistantView, readonly string[]> = {
@@ -11,7 +11,6 @@ const questions: Record<AssistantView, readonly string[]> = {
   factors: ['Какой фактор дал основной вклад?', 'Что означают взаимодействия факторов?'],
   deals: ['Как читать график платежей?', 'Какие сделки сильнее всего повлияли на результат?'],
   data: ['Какие файлы нужны для сравнения?', 'Откуда берутся кривые дисконтирования?'],
-  deal: ['Какой сценарий сильнее всего меняет PV?', 'Что означает разложение изменения PV?'],
   generator: ['Что меняют параметры генератора?', 'Как воспроизвести тестовый портфель?'],
 };
 
@@ -71,8 +70,8 @@ function Sources({ reply, onNavigate }: Pick<AssistantTurn, 'reply'> & { onNavig
   </div>;
 }
 
-function Conversation({ open, classic, view, history, pending, onAsk, onNavigate }: {
-  open: boolean; classic: boolean; view: AssistantView; history: AssistantTurn[]; pending?: string;
+function Conversation({ open, classic, prompts, history, pending, onAsk, onNavigate }: {
+  open: boolean; classic: boolean; prompts: readonly string[]; history: AssistantTurn[]; pending?: string;
   onAsk: (question: string) => Promise<AssistantTurn['reply']>;
   onNavigate: (href: string) => void;
 }) {
@@ -134,7 +133,7 @@ function Conversation({ open, classic, view, history, pending, onAsk, onNavigate
         followLatest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
       }}>
       {!history.length && !pending && <div className={s.prompts}>
-        {questions[view].map((question) => <button key={question} type="button"
+        {prompts.map((question) => <button key={question} type="button"
           onClick={() => { void send(question); }}>{question}<ArrowRight size={14} aria-hidden="true" /></button>)}
       </div>}
       {history.map(({ question, reply }, index) => <div key={index} className={s.turn}>
@@ -184,10 +183,25 @@ export default function AssistantPanel({ open, classic = false, onClose, context
 }) {
   const panel = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const historyMenu = useRef<HTMLDetailsElement>(null);
   const [threads, setThreads] = useState(readThreads);
   const [pending, setPending] = useState(() => new Map<string, string>());
   const contextKey = threadKey(context);
-  const history = threads.get(contextKey) ?? [];
+  const chats = threadsFor(threads, contextKey);
+  const activeKey = chats[0] ?? contextKey;
+  const history = threads.get(activeKey) ?? [];
+  const savedChats = chats.filter(key => threads.get(key)?.length || pending.has(key));
+
+  function switchChat(key: string) {
+    if (historyMenu.current) historyMenu.current.open = false;
+    setThreads(previous => selectThread(previous, key));
+    heading.current?.focus({ preventScroll: true });
+  }
+
+  function newChat() {
+    const empty = chats.find(key => !threads.get(key)?.length && !pending.has(key));
+    switchChat(empty ?? newThreadKey(contextKey));
+  }
 
   useEffect(() => { writeThreads(threads); }, [threads]);
 
@@ -208,12 +222,23 @@ export default function AssistantPanel({ open, classic = false, onClose, context
     function escape(event: globalThis.KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
+        if (historyMenu.current?.open) {
+          historyMenu.current.open = false;
+          historyMenu.current.querySelector('summary')?.focus();
+          return;
+        }
         onClose();
       }
     }
+    function dismissHistory(event: PointerEvent) {
+      const menu = historyMenu.current;
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+    }
     window.addEventListener('keydown', escape);
+    document.addEventListener('pointerdown', dismissHistory);
     return () => {
       window.removeEventListener('keydown', escape);
+      document.removeEventListener('pointerdown', dismissHistory);
       mobile.removeEventListener('change', show);
       dialog.close();
     };
@@ -240,15 +265,16 @@ export default function AssistantPanel({ open, classic = false, onClose, context
 
   // Keep the initiating context even if the panel closes or the selection changes.
   async function ask(question: string) {
-    setPending(previous => new Map(previous).set(contextKey, question));
+    setThreads(previous => selectThread(previous, activeKey));
+    setPending(previous => new Map(previous).set(activeKey, question));
     try {
       const reply = await askAssistant(context, history, question, AbortSignal.timeout(125_000));
-      setThreads(previous => saveReply(previous, contextKey, { question, reply }));
+      setThreads(previous => saveReply(previous, activeKey, { question, reply }));
       return reply;
     } finally {
       setPending(previous => {
         const next = new Map(previous);
-        next.delete(contextKey);
+        next.delete(activeKey);
         return next;
       });
     }
@@ -258,15 +284,35 @@ export default function AssistantPanel({ open, classic = false, onClose, context
     inert={!open} ref={panel} onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <header className={s.header}>
       <h2 id="assistant-title" ref={heading} tabIndex={-1}>Помощник</h2>
-      {classic ? <button type="button" className={s.close} onClick={onClose} aria-label="Закрыть помощника" title="Закрыть помощника">
+      {savedChats.length > 0 && <details className={s.history} ref={historyMenu} key={contextKey}
+        onBlur={event => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        }}>
+        <summary className={s.close} aria-label="История чатов" title="История чатов">
+          <History size={17} aria-hidden="true" />
+        </summary>
+        <div className={s.chatList} role="group" aria-label="Чаты по текущему расчёту">
+          <strong>Чаты по текущему экрану</strong>
+          {savedChats.map(key => <button key={key} type="button" aria-current={key === activeKey}
+            onClick={() => switchChat(key)}>
+            <span>{threads.get(key)?.[0]?.question ?? pending.get(key)}</span>
+            {pending.has(key) && <LoaderCircle size={14} aria-label="Ожидает ответа" />}
+          </button>)}
+        </div>
+      </details>}
+      <button type="button" className={s.newChat} onClick={newChat}
+        disabled={!history.length && !pending.has(activeKey)} aria-label="Новый чат" title="Новый чат">
+        <SquarePen size={16} aria-hidden="true" />Новый чат
+      </button>
+      <button type="button" className={s.close} onClick={onClose} aria-label="Закрыть помощника" title="Закрыть помощника">
         <X size={18} aria-hidden="true" />
-      </button> : <button type="button" className={s.mobileToggle} onClick={onClose}
-        aria-label="Закрыть помощника" aria-expanded="true" aria-controls="dashboard-assistant">
-        <Sparkles size={15} aria-hidden="true" />Помощник
-      </button>}
+      </button>
     </header>
     {classic && caption && <p className={s.context}>{caption}</p>}
-    <Conversation key={contextKey} open={open} classic={classic} view={context.view} history={history}
-      pending={pending.get(contextKey)} onAsk={ask} onNavigate={onNavigate} />
+    <Conversation key={activeKey} open={open} classic={classic} history={history}
+      prompts={context.view === 'deals' && context.deal_id
+        ? ['Какие факторы повлияли на эту сделку?', 'Покажи график платежей по этой сделке.']
+        : questions[context.view]}
+      pending={pending.get(activeKey)} onAsk={ask} onNavigate={onNavigate} />
   </dialog>;
 }

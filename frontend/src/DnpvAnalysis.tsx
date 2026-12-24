@@ -1,6 +1,6 @@
 import SelectField from './components/SelectField';
 import WaterfallChart from './components/WaterfallChart';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ReportAssistantContext } from './data/assistant';
 import { analysisPath, demoPortfolio, factorLabel, productLabel } from './data/dnpvAnalysis';
@@ -76,14 +76,6 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
   const factor = (selection?.period === period ? selection.factor : entries[0]?.[0]) ?? '';
   const setFactor = (factor: string) => setSelection({ period, factor });
   const factors = entries.map(([key, amount]) => ({ key, name: factorLabel(key), amount }));
-  const chart = useMemo(() => ({
-    metric: { id: 'dnpv', name: 'dNPV', unit: '₽' },
-    values: { before: Number(value.dnpv_before), after: Number(value.dnpv_after) },
-    factors: Object.entries(value.contributions).filter(([, amount]) => Number(amount) !== 0)
-      .map(([key, amount]) => ({ id: key, name: factorLabel(key), value: Number(amount), description: '' })),
-    residual: Number(value.residual) + Number(value.rounding),
-    attribution: { status: 'available', reason: null } as const,
-  }), [value]);
   const interactions = value.interactions.filter(({ contribution }) => Number(contribution) !== 0)
     .map(({ factors, contribution }) => ({
       key: factors.join('/'), name: factors.map(factorLabel).join(' × '), amount: contribution,
@@ -104,8 +96,7 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
       <div className={a.waterfallLayout}>
         <section className={a.chartPanel} aria-labelledby="factors-waterfall">
           <h3 id="factors-waterfall" className={s.sectionTitle}>Разложение изменения dNPV</h3>
-          <div className={a.chart}><WaterfallChart result={chart} selectedKey={`factor:${factor}`}
-            onSelect={(key) => { if (key.startsWith('factor:')) setFactor(key.slice(7)); }} /></div>
+          <div className={a.chart}><WaterfallChart result={value} selectedKey={factor} onSelect={setFactor} /></div>
         </section>
         <section aria-label="Факторы">
           <ContributionBars title="Вклады факторов" label="Фактор" rows={factors} selected={factor} onSelect={setFactor} />
@@ -154,7 +145,9 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
           <thead><tr><th scope="col">Сделка</th><th scope="col">Вид</th>
             <th scope="col">Расчётный ΔdNPV</th><th scope="col">{factorLabel(factor)}</th></tr></thead>
           <tbody>{value.deals.map((deal) => <tr key={deal.deal_id}>
-            <th scope="row">{deal.deal_id}</th><td>{productLabel(deal.product)}</td>
+            <th scope="row">{result.run_id ? <a className={p.dealLink}
+              href={workspaceHash('portfolio-deals', { run: result.run_id, scenario: result.scenario }, { deal: deal.deal_id })}>
+              №{deal.deal_id}</a> : deal.deal_id}</th><td>{productLabel(deal.product)}</td>
             <td>{signedRub(deal.delta)}</td><td>{signedRub(deal.contributions[factor] ?? '0')}</td>
           </tr>)}</tbody>
         </table>
@@ -317,23 +310,29 @@ export default function DnpvAnalysis({ context, method, onApply, onPortfolio, re
   context: PortfolioContext; method: string | null; onApply: Apply; onPortfolio: (id: string) => void;
   reportAssistantContext: ReportAssistantContext;
 }) {
-  const portfolio = context.portfolio ?? (context.run ? undefined : demoPortfolio);
-  const source = useCase1Resource<AnalysisSources>(portfolio
-    ? `${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio)}` : null);
+  const portfolio = context.portfolio;
+  const source = useCase1Resource<AnalysisSources>(!portfolio && context.run ? null
+    : `${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio ?? '')}`);
   const portfolios = (source.data ?? source.previous?.data)?.portfolios ?? [];
   const portfolioControl = portfolios.length > 0 && <label>Портфель
-    <SelectField aria-label="Портфель" value={portfolio} onValueChange={onPortfolio}>
+    <SelectField aria-label="Портфель" value={portfolio ?? ''} onValueChange={onPortfolio}>
+      {!portfolio && <option value="" disabled>Выберите портфель</option>}
       {portfolios.map(({ id, label }) => <option key={id} value={id}>{displayPortfolioName(id, label)}</option>)}
     </SelectField>
   </label>;
   return <div className={p.layout}>
     <h1 className={s.title}>Факторы dNPV</h1>
-    {!portfolio && <>
+    {!portfolio && (context.run ? <>
       <RunFactors context={context} />
-      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Пример факторного анализа</a>
-    </>}
+      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Учебный портфель · 2024</a>
+    </> : source.data && <section className={p.panel}>
+      <h2 className={s.sectionTitle}>Параметры анализа</h2>
+      <div className={p.fieldsRow}>{portfolioControl}
+        <a className={p.download} href="#npv">Открыть обзор</a>
+      </div>
+    </section>)}
     {!source.data && portfolioControl && <section className={p.panel}><div className={p.fieldsRow}>{portfolioControl}</div></section>}
-    {portfolio && !source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}
+    {(portfolio || !context.run) && !source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}
     {source.error && <LoadError error={source.error} retry={source.retry} />}
     {portfolio && source.data && <SourceSeries sources={source.data} portfolio={portfolio} portfolioControl={portfolioControl}
       context={context} method={method === 'model' ? 'model' : 'direct'} onApply={onApply}

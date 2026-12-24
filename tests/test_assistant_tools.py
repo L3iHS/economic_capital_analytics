@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from importlib.util import find_spec
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -129,6 +130,50 @@ class ArchiveTests(unittest.TestCase):
                           series_id=run["summary"]["history_series"], scenario="moex-parallel-up")
         self.enterContext(patch("economic_capital.case1.runs.load_market_snapshot", side_effect=AssertionError))
         self.enterContext(patch("economic_capital.case1.comparison.request_cashflows", side_effect=AssertionError))
+
+    def dashboard(self):
+        from fastapi.testclient import TestClient
+        from economic_capital.dashboard_api import create_app
+
+        with patch.dict(os.environ, {"CASE1_RUNS_DIR": str(self.store.directory), "ECON_CAP_ASSISTANT_BASE_URL": ""}):
+            return self.enterContext(TestClient(create_app()))
+
+    @unittest.skipUnless(find_spec("httpx") and find_spec("dotenv"), "dashboard test client missing")
+    def test_dashboard_and_assistant_rank_the_entire_archive(self):
+        client = self.dashboard()
+        path = f"/api/case1/runs/{self.ctx.run_id}"
+        # This archive predates the count parameter. The number of processed deals is saved.
+        page = client.get(path + "/deals").json()
+        self.assertEqual(page["total"], 21)
+        self.assertEqual(page["items"][0]["deal_id"], "1")
+        params = {"scenario": self.ctx.scenario}
+        leaders = client.get(path + "/leading-deals", params=params).json()["items"]
+        self.assertEqual([row["deal_id"] for row in leaders], ["20", "19", "18", "17", "16"])
+        self.assertEqual(portfolio_tool(self.store, self.ctx, "deals")[0].deal_id, leaders[0]["deal_id"])
+        self.assertEqual(client.get(path + "/leading-deals", params={"scenario": "unknown"}).status_code, 422)
+        with self.store.connect() as db:
+            db.execute("DELETE FROM deals WHERE deal_id=1")
+        self.assertEqual(client.get(path + "/leading-deals", params=params).status_code, 409)
+
+    @unittest.skipUnless(find_spec("httpx") and find_spec("dotenv"), "dashboard test client missing")
+    def test_dashboard_deal_factors_stay_in_the_selected_run_and_scenario(self):
+        client = self.dashboard()
+        path = f"/api/case1/runs/{self.ctx.run_id}/deals"
+        params = {"scenario": self.ctx.scenario}
+        for deal, expected, factor in ((20, "-20.00", "entries"), (25, "0.01", "exits")):
+            response = client.get(f"{path}/{deal}/factors", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            result = response.json()
+            self.assertEqual(result["delta"], expected)
+            self.assertEqual(result["contributions"][factor], expected)
+            self.assertEqual(sum(map(Decimal, result["contributions"].values())) + Decimal(result["rounding"]),
+                             Decimal(expected))
+        self.assertEqual(client.get(path + "/24/factors", params=params).status_code, 404)
+        self.assertEqual(client.get(path + "/20/factors", params={"scenario": "moex-base"}).status_code, 422)
+        with self.store.connect() as db:
+            db.execute("""UPDATE deals SET summary=json_set(summary, '$.dnpv."moex-parallel-up".delta', '12.00')
+                          WHERE deal_id=20""")
+        self.assertEqual(client.get(path + "/20/factors", params=params).status_code, 409)
 
     def test_all_deals_including_an_exit_below_the_top_fifteen(self):
         factors = self.ctx.model_copy(update={"view": "factors", "method": "direct"})

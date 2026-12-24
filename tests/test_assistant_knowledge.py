@@ -44,8 +44,8 @@ class KnowledgeTests(unittest.TestCase):
             ("factors", "Как найти вклад по сделке?", "Вклад по видам сделок"),
             ("generator", "Как воссоздать тестовый портфель?", "seed"),
             ("generator", "Как добавить депозиты?", "доли"),
-            ("deal", "Что означает DF?", "Коэффициент дисконтирования"),
-            ("deal", "Как интерполируются ставки между точками кривой?", "интерполируется"),
+            ("deals", "Что означает DF?", "Коэффициент дисконтирования"),
+            ("deals", "Как интерполируются ставки между точками кривой?", "интерполируются коэффициенты"),
         )
         for view, question, excerpt in examples:
             with self.subTest(view=view, question=question):
@@ -56,7 +56,7 @@ class KnowledgeTests(unittest.TestCase):
 
     def test_screen_disambiguates_short_questions(self):
         self.assertIn("Шепли", retrieve("Что такое разложение?", "factors")[0].text)
-        self.assertIn("Анализе сделки", retrieve("Что такое разложение?", "deal")[0].text)
+        self.assertIn("Сделки и платежи", retrieve("Что такое разложение?", "deals")[0].text)
         self.assertEqual(terms("шепли шэпли Shapley"), {"shapley"})
         self.assertEqual(terms("ΔdNPV"), terms("изменение ДНПВ"))
         self.assertEqual(terms("PV, NPV, dNPV"), {"pv", "npv", "dnpv"})

@@ -65,6 +65,19 @@ class AssistantTests(unittest.TestCase):
                          {"after": "2024-04-30"}, {"run_id": "a" * 32}]:
             self.assertNotIn("-30,00", self.post({**self.ctx, **override})["answer"])
 
+    def test_leaders_follow_the_selected_metric_and_handle_ties(self):
+        path = f"/api/case1/runs/{self.run}/leading-deals"
+        def ids(scenario):
+            rows = self.client.get(path, params={"scenario": scenario}).json()["items"]
+            return [row["deal_id"] for row in rows]
+
+        self.assertEqual(ids("base"), ["11", "22"])
+        self.assertEqual(ids("up"), ["22", "11"])
+        with self.store.connect() as db:
+            db.execute("UPDATE deals SET summary=json_set(summary, '$.dnpv.up.delta', '0.00')")
+        self.assertEqual(ids("up"), [])
+        self.assertEqual(ids("base"), ["11", "22"])
+
     def test_exact_deal_payment_date_and_read_only_legacy_summary(self):
         before = self.post({**self.ctx, "view": "deals", "deal_id": "11", "payment_period": "before"},
                            "Каков график выбранной сделки?")

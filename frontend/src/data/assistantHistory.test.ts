@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askAssistant, sourceLink } from './assistant';
 import type { AssistantContext, AssistantTurn } from './assistant';
-import { readThreads, saveReply, threadKey, writeThreads } from './assistantHistory';
+import { newThreadKey, readThreads, saveReply, selectThread, threadKey, threadsFor, writeThreads } from './assistantHistory';
 
 const selection: AssistantContext = { view: 'factors', portfolio_id: 'sample', scenario: 'up' };
 const turn: AssistantTurn = {
@@ -23,7 +23,7 @@ describe('assistant history', () => {
       getItem: () => data,
       setItem: (_: string, value: string) => { data = value; },
     });
-    writeThreads(saveReply(new Map(), key, turn));
+    writeThreads(saveReply(selectThread(new Map(), key), key, turn));
     expect(readThreads().get(key)).toEqual([turn]);
   });
 
@@ -31,20 +31,47 @@ describe('assistant history', () => {
     vi.stubGlobal('sessionStorage', { getItem: () => '[["key",[{"question":"test"}]]]' });
     expect(readThreads().size).toBe(0);
     vi.stubGlobal('sessionStorage', undefined);
-    const threads = saveReply(readThreads(), 'key', turn);
+    const threads = saveReply(selectThread(readThreads(), 'key'), 'key', turn);
     expect(() => writeThreads(threads)).not.toThrow();
     expect(threads.get('key')).toEqual([turn]);
   });
 
   it('bounds history and keeps the most recently updated conversations', () => {
     let threads = new Map<string, AssistantTurn[]>();
-    for (let i = 0; i < 10; i++) threads = saveReply(threads, String(i), turn);
+    for (let i = 0; i < 10; i++) threads = saveReply(selectThread(threads, String(i)), String(i), turn);
+    threads = selectThread(threads, '0');
     for (let i = 0; i < 13; i++) threads = saveReply(threads, '0', { ...turn, question: String(i) });
-    threads = saveReply(threads, 'new', turn);
+    threads = saveReply(selectThread(threads, 'new'), 'new', turn);
     expect(threads.size).toBe(10);
     expect(threads.has('1')).toBe(false);
     expect(threads.get('0')).toHaveLength(12);
     expect(threads.get('0')?.[0]?.question).toBe('1');
+    expect(saveReply(threads, '1', turn)).toBe(threads);
+  });
+
+  it('keeps new chats independent and routes a late response to its original conversation', () => {
+    const key = threadKey(selection);
+    const other = threadKey({ ...selection, scenario: 'other' });
+    const fresh = newThreadKey(key);
+    const storage = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (name: string) => storage.get(name),
+      setItem: (name: string, value: string) => storage.set(name, value),
+    });
+    let threads = selectThread(new Map(), key);
+    threads = selectThread(threads, fresh);
+    threads = saveReply(threads, key, turn);
+    threads = selectThread(threads, other);
+    writeThreads(threads);
+    threads = readThreads();
+    expect(threadsFor(threads, key)).toEqual([fresh, key]);
+    expect(threads.get(fresh)).toEqual([]);
+    expect(threadsFor(threads, other)).toEqual([other]);
+    threads = saveReply(threads, fresh, { ...turn, question: 'Отдельный вопрос' });
+    writeThreads(selectThread(threads, key));
+    expect(threadsFor(readThreads(), key)).toEqual([key, fresh]);
+    expect(readThreads().get(key)).toEqual([turn]);
+    expect(readThreads().get(fresh)?.[0]?.question).toBe('Отдельный вопрос');
   });
 
   it('restores calculation focus only for the originating report, deal and currency', async () => {
@@ -56,7 +83,7 @@ describe('assistant history', () => {
       reply: { mode: 'calculation', answer: 'Сделка №1023', sources: [{ label: 'Сделка', href: link }], focus },
     };
     const key = threadKey(context);
-    const threads = saveReply(new Map(), key, calculation);
+    const threads = saveReply(selectThread(new Map(), key), key, calculation);
     for (const change of [{ payment_currency: 'RUB' }, { payment_period: 'before' }, { deal_id: '1023' },
       { view: 'overview' }, { run_id: 'b'.repeat(32) }] as const) {
       expect(threads.has(threadKey({ ...context, ...change }))).toBe(false);
@@ -94,6 +121,7 @@ describe('assistant history', () => {
     expect(sourceLink('/api/assistant/documents/market-curves')).toBe('/api/assistant/documents/market-curves');
     expect(sourceLink('https://external.example')).toBeUndefined();
     expect(sourceLink('/api/assistant/documents/../chat')).toBeUndefined();
+    expect(sourceLink('#deal?focus=deal-scenario-principal-up')).toBeUndefined();
     expect(sourceLink('#other')).toBeUndefined();
   });
 });

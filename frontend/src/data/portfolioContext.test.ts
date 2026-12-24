@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { demoPortfolio } from './dnpvAnalysis';
-import { contextForWorkspace, workspaceHash } from './portfolioContext';
+import { contextForWorkspace, migrateDealLink, workspaceHash } from './portfolioContext';
+
+describe('retired control example', () => {
+  it('keeps the active comparison and drops the workbook scenario focus', () => {
+    expect(migrateDealLink('#deal')).toBe('#portfolio-deals');
+    expect(migrateDealLink('#deal?focus=deal-scenario-1&run=abc&scenario=up')).toBe('#portfolio-deals?run=abc&scenario=up');
+    expect(migrateDealLink('#deal?run=abc&deal=42')).toBe('#portfolio-deals?deal=42&run=abc');
+    expect(migrateDealLink('#portfolio-deals?deal=42')).toBe('#portfolio-deals?deal=42');
+  });
+});
 
 describe('factor example navigation', () => {
   const example = { portfolio: demoPortfolio, series: demoPortfolio, before: '2024-11-01', after: '2024-12-01' };

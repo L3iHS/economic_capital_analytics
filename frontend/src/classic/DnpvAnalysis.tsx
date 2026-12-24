@@ -139,7 +139,9 @@ function PeriodResult({ result, monthly }: { result: AnalysisResult; monthly: Re
           <thead><tr><th scope="col">Сделка</th><th scope="col">Вид</th>
             <th scope="col">Расчётный ΔdNPV</th><th scope="col">{factorLabel(factor)}</th></tr></thead>
           <tbody>{value.deals.map((deal) => <tr key={deal.deal_id}>
-            <th scope="row">{deal.deal_id}</th><td>{productLabel(deal.product)}</td>
+            <th scope="row">{result.run_id ? <a className={p.dealLink}
+              href={workspaceHash('portfolio-deals', { run: result.run_id, scenario: result.scenario }, { deal: deal.deal_id })}>
+              №{deal.deal_id}</a> : deal.deal_id}</th><td>{productLabel(deal.product)}</td>
             <td>{signedRub(deal.delta)}</td><td>{signedRub(deal.contributions[factor] ?? '0')}</td>
           </tr>)}</tbody>
         </table>
@@ -302,23 +304,29 @@ export default function DnpvAnalysis({ context, method, onApply, onPortfolio, re
   context: PortfolioContext; method: string | null; onApply: Apply; onPortfolio: (id: string) => void;
   reportAssistantContext: ReportAssistantContext;
 }) {
-  const portfolio = context.portfolio ?? (context.run ? undefined : demoPortfolio);
-  const source = useCase1Resource<AnalysisSources>(portfolio
-    ? `${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio)}` : null);
+  const portfolio = context.portfolio;
+  const source = useCase1Resource<AnalysisSources>(!portfolio && context.run ? null
+    : `${analysisPath}/sources?portfolio=${encodeURIComponent(portfolio ?? '')}`);
   const portfolios = (source.data ?? source.previous?.data)?.portfolios ?? [];
   const portfolioControl = portfolios.length > 0 && <label>Портфель
-    <SelectField aria-label="Портфель" value={portfolio} onValueChange={onPortfolio}>
+    <SelectField aria-label="Портфель" value={portfolio ?? ''} onValueChange={onPortfolio}>
+      {!portfolio && <option value="" disabled>Выберите портфель</option>}
       {portfolios.map(({ id, label }) => <option key={id} value={id}>{displayPortfolioName(id, label)}</option>)}
     </SelectField>
   </label>;
   return <div className={p.layout}>
     <h1 className={s.title}>Факторы dNPV</h1>
-    {!portfolio && <>
+    {!portfolio && (context.run ? <>
       <RunFactors context={context} />
-      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Пример факторного анализа</a>
-    </>}
+      <a className={p.download} href={workspaceHash('dnpv-factors', { portfolio: demoPortfolio })}>Учебный портфель · 2024</a>
+    </> : source.data && <section className={p.panel}>
+      <h2 className={s.sectionTitle}>Параметры анализа</h2>
+      <div className={p.fieldsRow}>{portfolioControl}
+        <a className={p.download} href="#npv">Открыть обзор</a>
+      </div>
+    </section>)}
     {!source.data && portfolioControl && <section className={p.panel}><div className={p.fieldsRow}>{portfolioControl}</div></section>}
-    {portfolio && !source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}
+    {(portfolio || !context.run) && !source.data && !source.error && <p role="status">Загружаем историю срезов…</p>}
     {source.error && <LoadError error={source.error} retry={source.retry} />}
     {portfolio && source.data && <SourceSeries sources={source.data} portfolio={portfolio} portfolioControl={portfolioControl}
       context={context} method={method === 'model' ? 'model' : 'direct'} onApply={onApply}

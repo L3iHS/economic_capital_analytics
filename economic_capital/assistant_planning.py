@@ -20,7 +20,7 @@ ROUTING = """Ты русскоязычный помощник по дашбор�
 change — сравнить оценки, composition — состав портфеля, history — точки графика истории,
 factors — вклад факторов, interactions — их совместные эффекты, quality — качество модели,
 deals — рейтинг сделок, deal_factors — причины изменения по конкретной сделке,
-payments — суммы платежей, curve — котировки за срок, scenario — изменение PV контрольной сделки,
+payments — суммы платежей, curve — котировки за срок,
 stresses — сравнить стресс-сценарии портфеля по dNPV, point: before, after или delta для изменения,
 method — термины, методика, инструкции, где что открыть, какие файлы нужны.
 Поля необязательны. direction: positive для роста или компенсации снижения, negative для снижения,
@@ -126,7 +126,7 @@ def resolve(body: Question, proposed: Plan | None = None) -> Plan | None:
     elif ctx.view != "deal" and (deal_id or re.search(
             r"измен\w* (?:между датами|за период)|измен\w* (?:d?npv|pv)|на сколько измен|^(а )?(?:d?npv|pv)[?!. ]*$", text)):
         tool = "change"
-    if not tool:
+    if not tool or (tool == "scenario" and ctx.view != "deal"):
         return None
     if tool == "deal_factors" and not target and last:
         target = last.deal_id

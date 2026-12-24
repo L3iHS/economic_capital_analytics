@@ -18,6 +18,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, model_validator
 
 from .assistant_api import Assistant, Provider, create_assistant_router
+from .case1.deal_analysis import DealDataError, deal_factors, leading_deals
 from .case1.dnpv_analysis_api import create_dnpv_router
 from .case1.runs import RunStore
 from .case1.synthetic import PortfolioOptions
@@ -298,7 +299,36 @@ def create_app() -> FastAPI:
         if deal_id is not None:
             item = app.state.store.deal_summary(run_id, deal_id)
             return {"total": int(item is not None), "items": [item] if item and not offset else []}
-        return {"total": run["parameters"]["count"], "items": app.state.store.deals(run_id, offset, limit)}
+        total = run["parameters"].get("count") or run["processed"]
+        return {"total": total, "items": app.state.store.deals(run_id, offset, limit)}
+
+    @app.get("/api/case1/runs/{run_id}/leading-deals")
+    def deal_leaders(run_id: str, scenario: str = ""):
+        run = get_run(run_id, completed=True)
+        scenarios = run["summary"].get("scenarios") or {}
+        if (scenarios or scenario) and scenario not in scenarios:
+            raise HTTPException(422, "Выберите кривую из этого расчёта.")
+        store = app.state.store
+        try:
+            ranked = leading_deals(store, run, scenario)
+        except DealDataError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"items": [store.deal_summary(run_id, int(key)) for key, _ in ranked]}
+
+    @app.get("/api/case1/runs/{run_id}/deals/{deal_id}/factors")
+    def deal_breakdown(run_id: str, deal_id: DealId, scenario: str):
+        run = get_run(run_id, completed=True)
+        if scenario not in (run["summary"].get("dnpv") or {}):
+            raise HTTPException(422, "Выберите стресс-сценарий из этого расчёта.")
+        store = app.state.store
+        item = store.deal_summary(run_id, deal_id)
+        if not item:
+            raise HTTPException(404, "Сделка не найдена в этом расчёте.")
+        try:
+            result = deal_factors(store, run, scenario, str(deal_id), item["dnpv"][scenario])
+            return {key: result[key] for key in ("delta", "contributions", "rounding")}
+        except (OSError, ValueError, LookupError, TypeError, ArithmeticError) as exc:
+            raise HTTPException(409, "Не удалось подтвердить вклады факторов по сохранённой сделке.") from exc
 
     @app.get("/api/case1/runs/{run_id}/payment-overview")
     def payment_overview(run_id: str, period: PaymentPeriod = "after"):

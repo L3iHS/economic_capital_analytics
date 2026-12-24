@@ -46,7 +46,7 @@ export function DealTable({ deals, scenario, stress, selected, onSelect }: {
         return <tr key={deal.deal_id}>
           <th scope="row"><button className={p.dealLink} type="button" aria-current={selected === deal.deal_id || undefined}
             onClick={() => onSelect(deal.deal_id)}>
-            №{deal.deal_id}<span className={s.srOnly}> · график платежей</span>
+            №{deal.deal_id}<span className={s.srOnly}> · показатели и график платежей</span>
           </button></th>
           <td>{rub(change.pv_before)}</td><td>{rub(change.pv_after)}</td>
           <td>{signedRub(change.delta_pv)}</td>{stress && <td>{dnpv ? signedRub(dnpv.delta) : '—'}</td>}
@@ -61,6 +61,7 @@ export function PageControls({ offset, pageSize, count, total, kind, onChange }:
   offset: number; pageSize: number; count: number; total: number;
   kind: 'платежей' | 'сделок'; onChange: (offset: number) => void;
 }) {
+  if (total <= pageSize) return null;
   return <div className={`${p.actions} ${p.pageControls}`} role="group" aria-label={`Страницы ${kind}`}>
     <span>{offset + 1}–{offset + count} из {total}</span>
     <button className={`${s.retryButton} ${p.pageButton}`} type="button" disabled={offset === 0}

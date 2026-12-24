@@ -3,7 +3,6 @@ from collections import OrderedDict
 from dataclasses import replace
 from decimal import Decimal
 from functools import lru_cache
-from heapq import nsmallest
 import json
 from threading import Lock
 from urllib.parse import urlencode
@@ -11,6 +10,7 @@ from uuid import uuid4
 
 from .assistant_contract import Screen
 from .assistant_knowledge import Evidence, ROOT
+from .case1.deal_analysis import DealDataError, leading_deals
 from .case1.dnpv_analysis_api import analysis_series, selected_period
 from .case1.dnpv_demo import PORTFOLIO
 
@@ -38,7 +38,7 @@ def money(value) -> str:
 
 def portfolio_name(portfolio_id):
     if portfolio_id == PORTFOLIO:
-        return "Синтетический портфель"
+        return "Учебный портфель · 2024"
     if portfolio_id == "local-review":
         return "Контрольный портфель"
     return portfolio_id or "Загруженный портфель"
@@ -141,21 +141,6 @@ def factor_history(store, ctx):
     return result
 
 
-def largest_deals(store, run_id, scenario, stress):
-    # json_each matches a bound scenario key, including names containing dots and quotes.
-    if scenario:
-        section, field = ("$.dnpv", "$.delta") if stress else ("$.scenarios", "$.delta_pv")
-        sql = """SELECT d.deal_id, json_extract(s.value, ?) AS change
-                 FROM deals d, json_each(d.summary, ?) s WHERE d.run_id = ? AND s.key = ?"""
-        params = (field, section, run_id, scenario)
-    else:
-        sql = "SELECT deal_id, json_extract(summary, '$.delta_pv') AS change FROM deals WHERE run_id = ?"
-        params = (run_id,)
-    with store.connect() as db:
-        rows = db.execute(f"SELECT * FROM ({sql}) WHERE change IS NOT NULL", params)
-        return nsmallest(5, rows, key=lambda row: (-abs(Decimal(str(row["change"]))), row["deal_id"]))
-
-
 def saved_run(store, ctx):
     run = store.get(ctx.run_id) if ctx.run_id else None
     if not run or run["status"] != "completed" or not run["summary"]:
@@ -226,9 +211,12 @@ def saved_run(store, ctx):
                         f"{money(totals['interest'])} {currency}, всего {money(totals['cashflow'])} {currency}. "
                         f"Поток последующих месяцев {money(later['cashflow'])} {currency}.")
                 result.append(as_evidence("График платежей портфеля", text, ctx))
-        rows = largest_deals(store, ctx.run_id, ctx.scenario, stress)
+        try:
+            rows = leading_deals(store, run, ctx.scenario)
+        except DealDataError as exc:
+            raise MissingEvidence(str(exc)) from exc
         if rows:
-            text = ". ".join(f"ID {r['deal_id']} {money(r['change'])} {unit}" for r in rows)
+            text = ". ".join(f"ID {key} {money(value)} {unit}" for key, value in rows)
             result.append(as_evidence("Сделки с наибольшим вкладом", f"По модулю изменения {metric}. {text}.", ctx))
     return result
 
@@ -359,7 +347,7 @@ def sensitivity_data(ctx, snapshots):
 def scenario_results(ctx, snapshots, plan):
     """Compare every scenario on one curve, even when the table has a selected row."""
     if ctx.view != "deal":
-        raise MissingEvidence("Откройте «Анализ сделки» и выберите кривую для сравнения сценариев.")
+        raise MissingEvidence("Откройте «Обзор» для сравнения стресс-сценариев портфеля.")
     data = sensitivity_data(ctx, snapshots)
     rows = []
     for key, scenario in data["scenarios"].items():

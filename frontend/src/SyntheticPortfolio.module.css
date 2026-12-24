@@ -283,8 +283,16 @@ details[open] > .sectionToggle {
   font-weight: 600;
 }
 
-.tableScroll tbody tr:hover, .tableScroll tr:has([aria-current="true"]) {
+.tableScroll tr:has([aria-current="true"]) {
   background: var(--color-hover);
+}
+
+.dealLink[aria-current="true"] {
+  color: var(--color-accent);
+}
+
+.tableScroll tbody tr:hover:not(:has([aria-current="true"])) {
+  background: color-mix(in srgb, var(--color-hover) 55%, transparent);
 }
 
 .paymentRows thead th {

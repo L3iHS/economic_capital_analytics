@@ -788,6 +788,7 @@
     display: none;
   }
   .navButton {
+    padding-inline: 3px;
     font-size: 12px;
   }
   .navButton svg {

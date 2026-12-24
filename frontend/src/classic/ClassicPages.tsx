@@ -2,7 +2,6 @@ import type { ComponentProps } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import '@fontsource-variable/manrope';
 import './classic.css';
-import DealSensitivity from './DealSensitivity';
 import DnpvAnalysis from './DnpvAnalysis';
 import PortfolioData from './PortfolioData';
 import PortfolioDeals from './PortfolioDeals';
@@ -27,12 +26,11 @@ export interface ClassicPagesProps {
   onApplyAnalysis: FactorProps['onApply'];
   onAnalysisPortfolio: FactorProps['onPortfolio'];
   reportAssistantContext: OverviewProps['reportAssistantContext'];
-  sourceVisit: number;
 }
 
 export default function ClassicPages({
   page, hash, params, context, dataHref, generatorHref, onOverviewContext, onDealsContext,
-  onOpenDeals, onOpenRun, onApplyAnalysis, onAnalysisPortfolio, reportAssistantContext, sourceVisit,
+  onOpenDeals, onOpenRun, onApplyAnalysis, onAnalysisPortfolio, reportAssistantContext,
 }: ClassicPagesProps) {
   switch (page) {
     case 'dnpv-factors':
@@ -47,9 +45,6 @@ export default function ClassicPages({
     case 'portfolio':
       return <><a href={dataHref} className={s.backLink}><ArrowLeft size={15} aria-hidden="true" />К данным</a>
         <Generator onOpenRun={onOpenRun} /></>;
-    case 'deal':
-      return <DealSensitivity reportAssistantContext={reportAssistantContext}
-        sourceFocus={params.get('focus')} sourceVisit={sourceVisit} />;
     default:
       return <PortfolioDynamics context={context} onContext={onOverviewContext}
         dataHref={dataHref} generatorHref={generatorHref} onOpenDeals={onOpenDeals}

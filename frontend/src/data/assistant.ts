@@ -1,6 +1,6 @@
 import { requestCase1 } from './case1';
 
-export type AssistantView = 'overview' | 'factors' | 'deals' | 'data' | 'deal' | 'generator';
+export type AssistantView = 'overview' | 'factors' | 'deals' | 'data' | 'generator';
 
 export interface AssistantContext {
   view: AssistantView;
@@ -18,10 +18,6 @@ export interface AssistantContext {
   deal_id?: string;
   payment_period?: 'before' | 'after';
   payment_currency?: string;
-  sensitivity_source?: 'excel' | 'moex';
-  sensitivity_snapshot?: string;
-  curve_id?: string;
-  sensitivity_scenario?: string;
 }
 
 export type AssistantSelection = Partial<Omit<AssistantContext, 'view'>>;
@@ -80,7 +76,7 @@ export function askAssistant(context: AssistantContext, history: AssistantTurn[]
 }
 
 export function sourceLink(href?: string) {
-  if (href && /^(?:#(?:npv|dnpv-factors|portfolio-deals|data|deal|portfolio)(?:\?[^#]*)?|\/api\/assistant\/documents\/[a-z0-9-]+)$/.test(href)) {
+  if (href && /^(?:#(?:npv|dnpv-factors|portfolio-deals|data|portfolio)(?:\?[^#]*)?|\/api\/assistant\/documents\/[a-z0-9-]+)$/.test(href)) {
     return href;
   }
 }

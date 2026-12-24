@@ -45,12 +45,13 @@
 }
 
 .header {
+  position: relative;
+  z-index: 1;
   display: flex;
   min-width: 0;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 0 16px;
+  gap: 3px;
+  padding: 0 10px 0 16px;
   border-bottom: 1px solid var(--color-rule);
 }
 
@@ -59,7 +60,7 @@
 }
 
 .header h2 {
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: 15px;
   font-weight: 700;
 }
@@ -73,8 +74,57 @@
   overflow-wrap: anywhere;
 }
 
-.mobileToggle {
-  display: none;
+.history > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.history > summary::-webkit-details-marker { display: none; }
+
+.chatList {
+  position: absolute;
+  inset: calc(100% + 6px) 10px auto;
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+  max-height: min(45dvh, 360px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 20%);
+  font-size: 13px;
+}
+
+.chatList strong {
+  padding: 6px 9px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.chatList button, .newChat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 6px 9px;
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--transition-quick);
+}
+
+.chatList button { min-width: 0; justify-content: space-between; }
+.chatList span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chatList svg { flex: none; }
+.newChat { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.newChat:disabled { color: var(--color-secondary); cursor: default; }
+.history[open] > summary, .chatList button[aria-current='true'] {
+  background: var(--color-accent-surface);
+  color: var(--color-accent);
 }
 
 .close {
@@ -90,7 +140,7 @@
   transition: background-color var(--transition-quick), color var(--transition-quick);
 }
 
-.close:hover {
+.close:hover, .newChat:enabled:hover, .chatList button:hover {
   background: var(--color-hover);
   color: var(--color-text);
 }
@@ -487,30 +537,6 @@
   .panel {
     width: 100%;
     border-left: 0;
-  }
-
-  .mobileToggle {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 7px;
-    margin-inline-start: auto;
-    min-height: var(--control-height);
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--control-radius);
-    background: var(--color-accent-surface);
-    color: var(--color-accent);
-    font-size: 13px;
-    font-weight: 650;
-  }
-
-  .panel[data-classic='false'] .header h2 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
   }
 
   .inputArea::after, .composer textarea {

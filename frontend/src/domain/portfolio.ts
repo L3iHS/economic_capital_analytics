@@ -13,8 +13,8 @@ export const reviewPortfolio = 'local-review';
 
 export function displayPortfolioName(id?: string, label?: string) {
   if (id === reviewPortfolio) return 'Контрольный портфель';
+  if (id === demoPortfolio) return 'Учебный портфель · 2024';
   if (label && label !== id) return label;
-  if (id === demoPortfolio) return 'Синтетический портфель';
   return id || 'Загруженный портфель';
 }
 

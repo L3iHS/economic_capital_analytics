@@ -29,6 +29,14 @@ export function workspaceHash(page: string, context: PortfolioContext, extras?: 
   return params.size ? `#${page}?${params}` : `#${page}`;
 }
 
+// The old control example had no selected portfolio deal. Never infer one from its focus.
+export function migrateDealLink(hash: string) {
+  if (hash !== '#deal' && !hash.startsWith('#deal?')) return hash;
+  const params = new URLSearchParams(hash.slice('#deal'.length));
+  const deal = params.get('deal');
+  return workspaceHash('portfolio-deals', readPortfolioContext(params), deal ? { deal } : undefined);
+}
+
 export function contextFromRun(run: Run, scenario?: string): PortfolioContext {
   const { parameters, summary } = run;
   const uploaded = parameters.input === 'uploaded';

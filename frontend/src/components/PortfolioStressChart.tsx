@@ -59,6 +59,12 @@ export default function PortfolioStressChart({ rows, before, after, selected, on
   const bar = Math.min(24, band * .25);
   const y = (value: number) => 20 + (height - 27) * (scale.high - value) / (scale.high - scale.low);
   const zero = y(0);
+  const compact = width < 620;
+  function accessibleLabel(row: StressRow) {
+    const short = compact && shortLabels[row.label];
+    const label = short ? short + ' · ' + row.label : row.label;
+    return `${label}. ${before}: ${signedRub(row.before)}. ${after}: ${signedRub(row.after)}. Изменение: ${signedRub(row.delta)}`;
+  }
 
   return <section className={s.chart} aria-labelledby="stress-chart" onPointerDown={() => setFocused(undefined)}>
     <div className={s.header}>
@@ -92,7 +98,7 @@ export default function PortfolioStressChart({ rows, before, after, selected, on
       <div className={s.scenarios} role="group" aria-label="Стресс-сценарии на графике" onKeyDown={moveFocus}>
         {rows.map((row) => <button key={row.id} type="button" aria-pressed={row.id === selected}
           data-inspected={previewId === row.id}
-          aria-label={`${row.label}. ${before}: ${signedRub(row.before)}. ${after}: ${signedRub(row.after)}. Изменение: ${signedRub(row.delta)}`}
+          aria-label={accessibleLabel(row)}
           onPointerEnter={(event) => { if (event.pointerType !== 'touch') setHovered(row.id); }}
           onPointerLeave={() => setHovered(undefined)}
           onFocus={(event) => {
@@ -102,7 +108,7 @@ export default function PortfolioStressChart({ rows, before, after, selected, on
             }
           }}
           onBlur={() => setFocused(undefined)} onClick={() => onSelect(row.id)}>
-          {width < 620 ? shortLabels[row.label] ?? row.label : row.label}
+          {compact ? shortLabels[row.label] ?? row.label : row.label}
         </button>)}
       </div>
     </div>

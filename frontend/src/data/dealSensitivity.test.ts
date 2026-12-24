@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { loadReferenceSensitivity } from './dealSensitivity';
+import generated from './deal-sensitivity.json';
+import type { DealSensitivity } from '../domain/sensitivity';
 import { formatSignedRub, rankScenarios, rateRange } from '../domain/sensitivity';
 
-const { result } = await loadReferenceSensitivity();
+const result = generated as DealSensitivity;
 
 describe('generated deal sensitivity', () => {
   const curveIds = result.curves.map((curve) => curve.id);
