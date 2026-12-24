@@ -5,7 +5,7 @@ services:
     environment:
       CASE1_CALCULATOR_URL: http://calculator:8082
       ECON_CAP_CURVE_API_URL: http://curve-relay:8000
-      ECON_CAP_CUSTOM_CURVE_API_URL: ${CURVE_UPSTREAM:-http://153.76.117.71/api}
+      ECON_CAP_CUSTOM_CURVE_API_URL: http://curve-relay:8000
     depends_on:
       calculator:
         condition: service_started

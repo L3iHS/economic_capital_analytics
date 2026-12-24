@@ -19,6 +19,36 @@ class CurveRelayTests(unittest.TestCase):
         app = runpy.run_path(str(Path(__file__).parents[1] / "docker/curve_relay.py"))["app"]
         self.client = self.enterContext(TestClient(app))
         self.get = self.enterContext(patch.object(app.state.client, "get"))
+        self.post = self.enterContext(patch.object(app.state.client, "post"))
+
+    def test_scenario_reads_retry_the_same_resource(self):
+        source = "custom/scenarios"
+        for path in (source, source + "/030ad745-d6d6-45da-bdf8-3aa21b746ec5"):
+            self.get.reset_mock()
+            self.get.side_effect = [self.http.ConnectTimeout("timeout"), self.http.Response(200, json=[])]
+            self.assertEqual(self.client.get("/" + path).json(), [])
+            self.assertEqual([call.args for call in self.get.await_args_list], [(path,), (path,)])
+        self.get.reset_mock()
+        self.assertEqual(self.client.get("/custom/scenarios/other").status_code, 422)
+        self.get.assert_not_awaited()
+
+    def test_preview_retries_preserve_bytes_while_creation_is_single_shot(self):
+        body = b'{"buckets":[{"absolute_rate_pct":"10.123456"}]}'
+        self.post.side_effect = [self.http.ReadTimeout("timeout"), self.http.Response(200, content=body)]
+        result = self.client.post("/custom/scenarios/calculate", content=body)
+        self.assertEqual(result.content, body)
+        self.assertEqual(self.post.await_count, 2)
+        for call in self.post.await_args_list:
+            self.assertEqual(call.args, ("custom/scenarios/calculate",))
+            self.assertEqual(call.kwargs["content"], body)
+        for failure, status in [(self.http.ReadTimeout("timeout"), 504), (self.http.Response(503), 503),
+                                (self.http.Response(201), 201)]:
+            self.post.reset_mock()
+            self.post.side_effect = [failure]
+            self.assertEqual(self.client.post("/custom/scenarios", content=body).status_code, status)
+            self.post.assert_awaited_once()
+            self.assertEqual(self.post.await_args.args, ("custom/scenarios",))
+            self.assertEqual(self.post.await_args.kwargs["content"], body)
 
     def test_retry_preserves_request_and_verbatim_quotes(self):
         raw = b'{"snapshots":[{"factor":0.901230000000000001}]}'
